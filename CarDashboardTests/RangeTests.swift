@@ -196,19 +196,31 @@ extension RangeTests {
             }
             #expect(!session.supported.contains(.estimatedRange))
             #expect(!session.supported.contains(.fuelRemaining))
+            #expect(!session.supported.contains(.fillCost))
             #expect(session.supported.contains(.fuel))
             session.selectVehicle(.camry)
             #expect(session.supported.contains(.fuelRemaining))
+            #expect(session.supported.contains(.fillCost))
             #expect(session.supported.contains(.estimatedRange))
             #expect(session.supported.contains(.economy) == hasFlow)
             #expect(session.readings[.estimatedRange]?.value == nil)
             session.recordSensor(.fuel, value: 50)
             #expect(session.readings[.estimatedRange]?.value != nil)
+            #expect(session.readings[.fillCost]?.value == nil)
+            session.preferences.pricePerLiter = 1.25
+            #expect(session.readings[.fillCost]?.value == 43.75)
+            session.resetTrip()
+            #expect(session.readings[.fillCost]?.value == 43.75)
+            session.recordSensor(.fuel, value: 100)
+            #expect(session.readings[.fillCost]?.value == 0)
             session.recordSensor(.fuel, value: nil)
             #expect(session.readings[.estimatedRange]?.value == nil)
+            #expect(session.readings[.fillCost]?.value == nil)
+            session.preferences.pricePerLiter = nil
             session.selectVehicle(.generic)
             #expect(session.readings[.estimatedRange] == nil)
             #expect(session.readings[.fuelRemaining] == nil)
+            #expect(session.readings[.fillCost] == nil)
         }
     }
 
@@ -224,9 +236,14 @@ extension RangeTests {
         #expect(preferences.distanceOverride == nil)
         #expect(preferences.displayUnits() == .us)
         preferences.toggle(.estimatedRange)
+        preferences.toggle(.fillCost)
         let data = try JSONEncoder().encode(preferences)
         let restored = try decoder.decode(Preferences.self, from: data)
-        #expect(restored.widgets == [.gauge(.rpm), .gauge(.speed), .calculation(.estimatedRange)])
+        #expect(
+            restored.widgets == [
+                .gauge(.rpm), .gauge(.speed), .calculation(.estimatedRange),
+                .calculation(.fillCost),
+            ])
     }
 }
 
@@ -248,14 +265,16 @@ extension RangeTests {
         #expect(Trip.remaining(level: 50, capacity: nil) == nil)
     }
 
-    @Test func tripCostShowsOneCurrencySymbol() {
+    @Test func costsShowOneCurrencySymbol() {
         let symbol = Locale.current.currencySymbol ?? "$"
         for units in [DisplayUnits.metric, .us] {
-            let cost = Metric.tripCost.format(12.34, units, includingUnit: true)
-            #expect(Metric.tripCost.unit(units) == symbol)
-            #expect(cost.components(separatedBy: symbol).count == 2)
-            #expect(cost == Metric.tripCost.format(12.34, units))
-            #expect(Metric.tripCost.format(nil, units, includingUnit: true) == "—")
+            for metric in [Metric.tripCost, .fillCost] {
+                let cost = metric.format(12.34, units, includingUnit: true)
+                #expect(metric.unit(units) == symbol)
+                #expect(cost.components(separatedBy: symbol).count == 2)
+                #expect(cost == metric.format(12.34, units))
+                #expect(metric.format(nil, units, includingUnit: true) == "—")
+            }
         }
         #expect(Metric.speed.format(50, .metric, includingUnit: true) == "50 km/h")
     }
@@ -305,6 +324,7 @@ extension RangeTests {
             #expect(
                 session.supported.isSuperset(of: [.tripDistance, .tripCost, .tripFuel, .economy]))
             #expect(!session.supported.contains(.fuelRemaining))
+            #expect(!session.supported.contains(.fillCost))
             #expect(!session.supported.contains(.estimatedRange))
         }
     }

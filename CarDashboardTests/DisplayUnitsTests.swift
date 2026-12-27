@@ -89,7 +89,7 @@ struct DisplayUnitsTests {
         try snapshot.save(to: url)
         session.preferences.pricePerLiter = 1.25
         let priced = try #require(VehicleSnapshot.forWidget(from: url))
-        #expect(priced.fillCost == Metric.tripCost.format(43.75, .metric))
+        #expect(priced.fillCost == Metric.fillCost.format(43.75, .metric))
         #expect(priced.tripCost == Metric.tripCost.format(2.5, .metric))
         #expect(priced.date == date)
         session.preferences.pricePerLiter = nil

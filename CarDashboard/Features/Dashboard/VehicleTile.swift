@@ -1,45 +1,28 @@
 import SwiftUI
 
-struct VehicleTile: View {
+struct TireTile: View {
     @Environment(VehicleSession.self) private var session
-    let metric: Metric
     let large: Bool
 
     var body: some View {
-        let units = session.units
-        let tint = session.preferences.color.tint
-        VStack(alignment: .leading, spacing: large ? 14 : 6) {
-            HStack(spacing: 6) {
-                Image(systemName: metric.symbol).foregroundStyle(tint)
-                Text(large ? metric.name : (metric == .gear ? "Gear" : "Tires"))
-                if metric == .tirePressure {
-                    Spacer(minLength: 0)
-                    Text(units.usesPSI ? "psi" : "kPa")
-                }
-            }
-            .foregroundStyle(.secondary)
-            .font(large ? .title3.weight(.medium) : .subheadline.weight(.medium))
-            if metric == .gear {
-                GearDisplay(gear: session.gear, color: tint, large: large)
-            } else if let tires = session.displayedTires {
-                TireDiagram(sample: tires, units: units, compact: !large, color: tint)
-                    .frame(height: large ? nil : 48)
+        if let tires = session.displayedTires {
+            VStack(alignment: .leading, spacing: large ? 8 : 2) {
+                TireDiagram(
+                    sample: tires, units: session.units, compact: !large,
+                    color: session.preferences.color.tint
+                )
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
                 HStack(spacing: 4) {
                     if session.tires == nil { Text("Saved") }
                     Text(.currentDate, format: .reference(to: tires.date, maxFieldCount: 1))
                 }
-                .font(.caption).foregroundStyle(.secondary)
-            } else {
-                Text(session.tireScan == .reading ? "Reading…" : "No reading")
-                    .font(.headline).frame(maxWidth: .infinity, maxHeight: .infinity)
+                .font(.caption)
+                .foregroundStyle(.secondary)
             }
+        } else {
+            Text(session.tireScan == .reading ? "Reading…" : "No reading")
+                .font(.headline)
         }
-        .lineLimit(1)
-        .minimumScaleFactor(0.65)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-        .padding(.horizontal, large ? 22 : 14)
-        .padding(.vertical, large ? 20 : 10)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: .rect(cornerRadius: 23))
     }
 }
 

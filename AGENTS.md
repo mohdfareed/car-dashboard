@@ -42,7 +42,7 @@ Check the source and project settings before assuming a design is implemented.
   Use synthetic or anonymized test data. Keep raw captures, vehicle identifiers
   and location history out of Git.
 - For connection tests, keep identity replies out of the recorder before
-  writing to disk. Replay private exports from `captures/` with
+  writing to disk. Replay private exports from `build/captures/` with
   `./Scripts/replay.sh`. Use synthetic fixtures for tests and attachments.
 
 ## Design
@@ -77,6 +77,6 @@ Check the source and project settings before assuming a design is implemented.
   before incurring costs or releasing publicly.
 - Distinguish a successful build, an App Store Connect upload and a verified
   installation on the phone when reporting results.
-- Keep [internal TestFlight](README.md#internal-testflight) restricted to
+- Keep [internal TestFlight](README.md#continuous-deployment) restricted to
   verified `main` commits. Only the upload step receives Apple credentials.
   Never sign PR artifacts or run the upload lane as a local check.

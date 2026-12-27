@@ -188,19 +188,28 @@ extension SessionTests {
     }
 
     @Test func homeScreenPreviewIsSeparateFromRealReadings() throws {
-        let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-        let session = VehicleSession(source: .simulation, snapshotURL: url)
+        let suite = UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        let url = FileManager.default.temporaryDirectory.appending(path: suite)
+        let session = VehicleSession(defaults: defaults, source: .simulation, snapshotURL: url)
         defer {
             session.stop()
+            defaults.removePersistentDomain(forName: suite)
             if let preview = VehicleSnapshot.previewFile(for: url) {
                 try? FileManager.default.removeItem(at: preview)
             }
             try? FileManager.default.removeItem(at: url)
+            try? FileManager.default.removeItem(at: url.appendingPathExtension("appearance"))
         }
         session.activate()
         session.setSimulatedFault(true)
         session.setSimulatedWarnings(true)
+        session.preferences.units = .us
+        session.preferences.fuelPrice = 3.785411784
         let fuel = try #require(session.readings[.fuel]?.value)
+        let cost = try #require(session.readings[.fillCost]?.value)
+        #expect(abs(cost - 70 * (1 - fuel / 100)) < 0.0001)
+        #expect(VehicleSnapshot.forWidget(from: url)?.fillCost == Metric.fillCost.format(cost, .us))
         session.suspend()
         #expect(session.source == .obd)
         #expect(VehicleSnapshot.load(from: url) == nil)
@@ -208,6 +217,7 @@ extension SessionTests {
         let preview = try #require(entries.first?.snapshot)
         #expect(preview.name == "Simulation")
         #expect(preview.fuelPercent == fuel)
+        #expect(preview.fillCost == Metric.fillCost.format(cost, .us))
         #expect(preview.signs == [.engine, .abs, .slip, .airbag])
         #expect(entries.count == 2)
         #expect(entries.last?.date == preview.date.addingTimeInterval(300))
@@ -270,7 +280,7 @@ extension SessionTests {
         #expect(VehicleSnapshot.forWidget(from: url) == nil)
     }
 
-    @Test func narrowDarkDashboard() throws {
+    @Test func dashboardTileLayouts() throws {
         let suite = UUID().uuidString
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -291,13 +301,21 @@ extension SessionTests {
         ]
         session.setSimulatedWarnings(true)
         try capture(session, name: "Wide-Tiles", width: 800)
+        session.preferences.pricePerLiter = 1
+        session.preferences.widgets = [
+            .gauge(.speed), .calculation(.fillCost), .gear, .tires, .gauge(.fuel),
+        ]
+        try capture(session, name: "Wide-Cost", width: 800, scheme: .light)
+        try capture(session, name: "Narrow-Cost", width: 350, scheme: .light)
     }
 
-    private func capture(_ session: VehicleSession, name: String, width: CGFloat) throws {
+    private func capture(
+        _ session: VehicleSession, name: String, width: CGFloat, scheme: ColorScheme = .dark
+    ) throws {
         let view = Dashboard()
             .environment(session)
             .environment(\.horizontalSizeClass, width > 680 ? .regular : .compact)
-            .environment(\.colorScheme, .dark)
+            .environment(\.colorScheme, scheme)
         try Self.capture(view, name: name, size: CGSize(width: width, height: 600))
     }
 

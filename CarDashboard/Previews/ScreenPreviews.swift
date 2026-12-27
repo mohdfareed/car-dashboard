@@ -18,6 +18,7 @@
             content
                 .environment(session)
                 .onAppear {
+                    session.preferences.pricePerLiter = 1
                     session.activate()
                     session.setSimulatedFault(warnings)
                     session.setSimulatedWarnings(warnings)

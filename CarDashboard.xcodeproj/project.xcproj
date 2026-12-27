@@ -23,6 +23,18 @@
     { "kind": "folder", "path": "CarDashboardTests", "target-membership": ["CarDashboardTests"] },
     { "kind": "folder", "path": "CarDashboardUITests", "target-membership": ["CarDashboardUITests"] },
     {
+      "kind": "folder",
+      "path": "CarDashboardWidget",
+      "target-membership": ["CarDashboardWidget"],
+      "membership-exceptions": [
+        {
+          "target": "CarDashboardWidget",
+          "exclusions": ["Info.plist"],
+        },
+      ],
+    },
+    { "kind": "folder", "path": "Shared", "target-membership": ["CarDashboard", "CarDashboardWidget"] },
+    {
       "kind": "group",
       "name": "Products",
       "children": [
@@ -56,18 +68,6 @@
       ],
     },
     { "path": "CarDashboard/App.xcconfig" },
-    { "kind": "folder", "path": "Shared", "target-membership": ["CarDashboard", "CarDashboardWidget"] },
-    {
-      "kind": "folder",
-      "path": "CarDashboardWidget",
-      "target-membership": ["CarDashboardWidget"],
-      "membership-exceptions": [
-        {
-          "target": "CarDashboardWidget",
-          "exclusions": ["Info.plist"],
-        },
-      ],
-    },
   ],
   "targets": [
     {

@@ -1,5 +1,42 @@
 import SwiftUI
 
+extension Metric {
+    fileprivate func fraction(_ value: Double?, _ units: DisplayUnits) -> Double? {
+        guard let value else { return nil }
+        let range = scale(units)
+        let position =
+            (convert(value, units) - range.lowerBound) / (range.upperBound - range.lowerBound)
+        return min(1, max(0, position))
+    }
+}
+
+struct GaugeBar: View {
+    let metric: Metric
+    let value: Double?
+    let units: DisplayUnits
+    let color: DialColor
+
+    var body: some View {
+        let position = metric.fraction(value, units) ?? 0
+        Canvas { context, size in
+            let steps = 28
+            let width = (size.width + 2) / CGFloat(steps)
+            let gradient = GraphicsContext.Shading.linearGradient(
+                Gradient(colors: [color.tint, color.highlight]),
+                startPoint: .zero, endPoint: CGPoint(x: size.width, y: 0))
+            for step in 0..<steps {
+                let rect = CGRect(
+                    x: CGFloat(step) * width, y: 0, width: max(1, width - 2), height: size.height)
+                let on = Double(step) < position * Double(steps)
+                context.fill(
+                    Path(roundedRect: rect, cornerRadius: 1.5),
+                    with: on ? gradient : .color(.secondary.opacity(0.25)))
+            }
+        }
+        .frame(height: 6)
+    }
+}
+
 struct Instrument: View {
     let metric: Metric
     let value: Double?
@@ -8,33 +45,13 @@ struct Instrument: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private var fraction: Double? {
-        guard let value else { return nil }
-        let range = metric.scale(units)
-        let position =
-            (metric.convert(value, units) - range.lowerBound)
-            / (range.upperBound - range.lowerBound)
-        return min(1, max(0, position))
-    }
+    private var fraction: Double? { metric.fraction(value, units) }
 
     var body: some View {
         GeometryReader { proxy in
             let size = proxy.size.width
             let center = CGPoint(x: size * 0.5, y: size * 0.49)
             ZStack {
-                Circle()
-                    .fill(
-                        .radialGradient(
-                            colors: [.clear, color.tint.opacity(scheme == .dark ? 0.055 : 0.075)],
-                            center: .center, startRadius: size * 0.18, endRadius: size * 0.48)
-                    )
-                    .frame(width: size * 0.94, height: size * 0.94)
-                    .mask(
-                        LinearGradient(
-                            colors: [.white, .clear], startPoint: .center, endPoint: .bottom
-                        )
-                    )
-                    .position(center)
                 DialScale(metric: metric, units: units)
                 DialProgress(
                     color: color, dark: scheme == .dark,
@@ -54,15 +71,9 @@ struct Instrument: View {
                         .foregroundStyle(.secondary)
                 }
                 .position(x: center.x, y: center.y - size * 0.012)
-                Label(metric.name, systemImage: metric.symbol)
-                    .font(.system(size: size * 0.051, weight: .semibold))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
-                    .frame(width: size * 0.48)
-                    .position(x: center.x, y: size * 0.803)
             }
         }
-        .aspectRatio(1 / 0.87, contentMode: .fit)
+        .aspectRatio(1 / 0.82, contentMode: .fit)
     }
 }
 
@@ -108,7 +119,6 @@ private struct DialProgress: View, Animatable {
                             center: center, angle: angle(0)), style: track)
                 }
             }
-
         }
     }
 }

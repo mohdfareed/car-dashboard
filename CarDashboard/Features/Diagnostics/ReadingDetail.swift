@@ -34,7 +34,7 @@ struct ReadingDetail: View {
                             )
                             .font(.system(size: 56, weight: .semibold, design: .rounded))
                             .monospacedDigit()
-                            if metric != .tripCost {
+                            if !metric.usesFuelPrice {
                                 Text(metric.unit(units))
                                     .font(.title3.weight(.medium)).foregroundStyle(.secondary)
                             }
@@ -49,10 +49,10 @@ struct ReadingDetail: View {
                             Text(
                                 session.state == .live && !session.supported.contains(metric)
                                     ? "This reading isn’t supported by the connected engine computer."
-                                    : metric == .tripCost
+                                    : metric.usesFuelPrice
                                         && session.preferences.pricePerLiter == nil
                                         ? "Enter a fuel price in Settings."
-                                        : metric == .estimatedRange
+                                        : metric.usesFuelLevel
                                             ? "Waiting for the fuel level."
                                             : metric == .economy
                                                 ? "Waiting for enough trip data."
@@ -101,7 +101,7 @@ struct ReadingDetail: View {
                         LabeledContent("Based on", value: session.rangeBasis.rawValue)
                     }
                     Text(session.calculationDescription(metric))
-                    if metric != .fuelRemaining && metric != .estimatedRange {
+                    if !metric.usesFuelLevel {
                         Button("Reset Trip") { confirmingReset = true }
                             .confirmationDialog(
                                 "Reset all trip measurements?", isPresented: $confirmingReset

@@ -10,12 +10,10 @@ extension VehicleSnapshot {
         distanceUnit = Metric.tripDistance.unit(units)
         distance = trip.distanceKilometers.map { Metric.tripDistance.format($0, units) }
         range = trip.rangeKilometers.map { Metric.estimatedRange.format($0, units) }
-        func cost(_ liters: Double?) -> String? {
-            guard let liters, let price, price > 0 else { return nil }
-            return Metric.tripCost.format(liters * price, units)
-        }
-        fillCost = cost(trip.litersToFill)
-        tripCost = cost(trip.litersUsed)
+        fillCost = Trip.cost(liters: trip.litersToFill, pricePerLiter: price)
+            .map { Metric.fillCost.format($0, units) }
+        tripCost = Trip.cost(liters: trip.litersUsed, pricePerLiter: price)
+            .map { Metric.tripCost.format($0, units) }
     }
 }
 
@@ -115,7 +113,7 @@ final class VehicleSession {
         }
         if supported.contains(.speed) { supported.insert(.tripDistance) }
         if supported.contains(.fuel), vehicle.tankLiters != nil {
-            supported.insert(.fuelRemaining)
+            supported.formUnion([.fuelRemaining, .fillCost])
             if vehicle.ratedKmPerLiter != nil { supported.insert(.estimatedRange) }
         }
         if supported.contains(.fuelRate) || usesAirFlow {
@@ -123,7 +121,10 @@ final class VehicleSession {
             if supported.contains(.speed) { supported.insert(.economy) }
         }
         for metric in supported where metric.isCalculated { readings[metric] = Reading() }
-        if let time = readings[.fuel]?.updatedAt { updateRange(consumed: 0, at: time) }
+        if let time = readings[.fuel]?.updatedAt {
+            updateRange(consumed: 0, at: time)
+            updateCosts(at: time)
+        }
     }
 
     private func updateTrip(at now: Date = .now) {
@@ -145,9 +146,21 @@ final class VehicleSession {
         }
         readings[.tripDistance]?.record(speed == nil ? nil : trip.distance, at: now)
         readings[.tripFuel]?.record(rate == nil ? nil : trip.fuel, at: now)
-        let cost = preferences.pricePerLiter.map { $0 * trip.fuel }
-        readings[.tripCost]?.record(rate == nil ? nil : cost, at: now)
+        updateCosts(at: now)
         readings[.economy]?.record(speed == nil || rate == nil ? nil : trip.economy, at: now)
+    }
+
+    private var litersToFill: Double? {
+        guard let capacity = vehicle.tankLiters, let remaining = readings[.fuelRemaining]?.value
+        else { return nil }
+        return max(0, capacity - remaining)
+    }
+
+    private func updateCosts(at now: Date) {
+        let price = preferences.pricePerLiter
+        readings[.fillCost]?.record(Trip.cost(liters: litersToFill, pricePerLiter: price), at: now)
+        readings[.tripCost]?.record(
+            Trip.cost(liters: readings[.tripFuel]?.value, pricePerLiter: price), at: now)
     }
 
     private func updateRange(consumed: Double, at now: Date) {
@@ -236,15 +249,12 @@ final class VehicleSession {
         let warnings = activeWarnings
         guard distance != nil || fuel != nil || !warnings.isEmpty || diagnostics.readiness != nil
         else { return nil }
-        let toFill = vehicle.tankLiters.flatMap { capacity in
-            Trip.remaining(level: fuel, capacity: capacity).map { capacity - $0 }
-        }
         var snapshot = VehicleSnapshot(
             date: date, name: name, fuelPercent: fuel,
             distanceUnit: Metric.tripDistance.unit(units), warnings: warnings,
             trip: .init(
                 rangeKilometers: readings[.estimatedRange]?.value, distanceKilometers: distance,
-                litersToFill: toFill, litersUsed: readings[.tripFuel]?.value))
+                litersToFill: litersToFill, litersUsed: readings[.tripFuel]?.value))
         snapshot.apply(units, price: preferences.pricePerLiter)
         return snapshot
     }
@@ -337,6 +347,10 @@ final class VehicleSession {
         let updated = preferences.displayUnits(for: locale)
         guard units != updated || priceChanged else { return }
         units = updated
+        if priceChanged {
+            for metric in supported where metric.usesFuelPrice { readings[metric] = Reading() }
+            updateCosts(at: .now)
+        }
         latestSnapshot?.apply(updated, price: preferences.pricePerLiter)
         updateWidgetSummary()
     }

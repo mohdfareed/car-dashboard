@@ -1,4 +1,4 @@
-name: Internal TestFlight
+name: Continuous Deployment
 
 on:
   workflow_run:
@@ -35,6 +35,7 @@ jobs:
             'any(.jobs[]; .name == "iOS verification" and .conclusion == "success")'
 
   deploy:
+    name: Internal TestFlight
     needs: gate
     environment: testflight
     runs-on: xcode-27

@@ -10,15 +10,24 @@ enum Category: String, CaseIterable {
 }
 
 enum Metric: String, CaseIterable, Identifiable, Codable {
-    case estimatedRange, fuelRemaining, tripDistance, tripFuel, tripCost, economy
+    case estimatedRange, fuelRemaining, fillCost, tripDistance, tripFuel, tripCost, economy
 
     static let calculated: [Metric] = [
-        .estimatedRange, .fuelRemaining, .tripDistance, .tripFuel, .tripCost, .economy,
+        .estimatedRange, .fuelRemaining, .fillCost, .tripDistance, .tripFuel, .tripCost, .economy,
     ]
     static let sensors = allCases.filter { !$0.isCalculated && !$0.isToyota }
     var isToyota: Bool { definition.category == .toyota }
     var isCalculated: Bool { Self.calculated.contains(self) }
-    var usesFuelRate: Bool { isCalculated && self != .tripDistance && self != .fuelRemaining }
+    var usesFuelPrice: Bool { self == .fillCost || self == .tripCost }
+    var usesFuelLevel: Bool {
+        self == .fuelRemaining || self == .estimatedRange || self == .fillCost
+    }
+    var usesFuelRate: Bool {
+        switch self {
+        case .estimatedRange, .tripFuel, .tripCost, .economy: true
+        default: false
+        }
+    }
 
     case gear, tirePressure, transmissionTemperature
     case speed, rpm, fuel, coolant, voltage, load, runTime, oil, ambient, intake, airFlow
@@ -58,6 +67,9 @@ enum Metric: String, CaseIterable, Identifiable, Codable {
             .init("Transmission fluid", .toyota, "thermometer.transmission", "°C", -40...160)
         case .estimatedRange: .init("Estimated range", .fuel, "road.lanes", "km", 0...900)
         case .fuelRemaining: .init("Fuel remaining", .fuel, "fuelpump.fill", "L", 0...70, digits: 1)
+        case .fillCost:
+            .init(
+                "Cost to fill", .fuel, "fuelpump", Locale.current.currencySymbol ?? "$", digits: 2)
         case .tripDistance:
             .init(
                 "Trip distance", .driving, "point.topleft.down.to.point.bottomright.curvepath",
@@ -150,7 +162,7 @@ enum Metric: String, CaseIterable, Identifiable, Codable {
 
     func format(_ value: Double?, _ units: DisplayUnits, includingUnit: Bool = false) -> String {
         guard let value else { return "—" }
-        if self == .tripCost {
+        if usesFuelPrice {
             return value.formatted(
                 .currency(code: Locale.current.currency?.identifier ?? "USD")
                     .precision(.fractionLength(definition.decimals)))

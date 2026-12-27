@@ -13,7 +13,9 @@ Switching between drives keeps the simulated trip and tank level.
 Leaving the app ends simulation and returns to adapter mode.
 
 **Dashboard tiles** show readings inside the app. Use **Edit Dashboard**
-to choose and arrange them.
+to choose and arrange them. **Calculated → Cost to fill** uses the fuel
+level and the vehicle’s tank capacity. Set **Fuel Price** in Settings to
+see the estimate.
 
 The large **Vehicle Overview** Home Screen widget shows your last readings
 and when they were recorded. It pairs estimated range with fuel level and
@@ -224,9 +226,10 @@ UDID to select a specific simulator when several share the same name.
 
 ### Verification
 
-For offline diagnosis on a Mac, save the export under the ignored
-`captures/` directory, outside the synchronized Xcode folders. From the
-repository root run `./Scripts/replay.sh captures/<filename>.jsonl`.
+For offline diagnosis on a Mac, put a copy in the Git-ignored
+`build/captures/` folder. Keep the original on your phone in case you clear
+`build/`. From the repository root, substitute your recording’s filename
+in `./Scripts/replay.sh build/captures/CX-example.jsonl`.
 The tool compiles the app’s Swift decoders and feeds recorded responses
 to the reader in order. It never connects to Bluetooth. It prints coverage,
 first decoded values and failed or incomplete exchanges. It skips withheld
@@ -261,13 +264,13 @@ Actions check `iOS verification` with a bypass for the maintainer. GitHub
 requires a separate ruleset import to enforce it. The bypass allows merging
 without waiting for tests. It doesn't skip the workflow.
 
-### Internal TestFlight
+### Continuous deployment
 
-[Internal TestFlight](.github/workflows/deploy.yml) follows a successful
-**Continuous Integration** push run on `main`. To retry an upload, run
-**Internal TestFlight** manually on `main`. Both paths check the latest push
-verification for that commit. A PR result or a manually run verification
-doesn't qualify.
+[Continuous Deployment](.github/workflows/deploy.yml) runs after a successful
+**Continuous Integration** push run on `main`. Its **Internal TestFlight** job
+builds and uploads the app. To retry an upload, run **Continuous Deployment**
+manually on `main`. Both paths check the latest push verification for that
+commit. A PR result or a manually run verification doesn't qualify.
 
 1. Register the bundle ID and team in [App.xcconfig](CarDashboard/App.xcconfig)
    with Apple and create the matching app record in App Store Connect.

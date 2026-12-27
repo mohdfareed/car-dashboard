@@ -18,6 +18,12 @@ struct Trip {
         return capacity * level / 100
     }
 
+    static func cost(liters: Double?, pricePerLiter: Double?) -> Double? {
+        guard let liters, liters >= 0, let pricePerLiter, pricePerLiter > 0 else { return nil }
+        let cost = liters * pricePerLiter
+        return cost.isFinite ? cost : nil
+    }
+
     // Approximate gasoline flow in L/h from g/s at stoichiometry and 745 g/L.
     static func gasolineRate(airFlow: Double?) -> Double? {
         guard let airFlow, airFlow.isFinite, airFlow >= 0 else { return nil }
@@ -119,6 +125,9 @@ extension VehicleSession {
         case .fuelRemaining:
             return
                 "Reported fuel level multiplied by the selected vehicle’s tank capacity. Some fuel may be unusable."
+        case .fillCost:
+            return
+                "Estimated cost to fill the tank, based on the reported fuel level, tank capacity and fuel price in Settings. The amount you pay at the pump may vary."
         case .estimatedRange:
             let learning =
                 supported.contains(.economy)
