@@ -6,7 +6,7 @@ struct TireOverview: View {
 
     var body: some View {
         if let snapshot {
-            let psi = snapshot.distanceUnit == "mi"
+            let units = snapshot.displayUnits
             VStack(alignment: .leading, spacing: 12) {
                 HStack(spacing: 8) {
                     Image(systemName: "tirepressure")
@@ -19,9 +19,9 @@ struct TireOverview: View {
                     }
                 }
                 if let tires = snapshot.tires {
-                    Text(psi ? "Tire pressure · psi" : "Tire pressure · kPa")
+                    Text(units.usesPSI ? "Tire pressure · psi" : "Tire pressure · kPa")
                         .font(.subheadline).foregroundStyle(.secondary)
-                    TireDiagram(sample: tires, psi: psi)
+                    TireDiagram(sample: tires, units: units)
                     if tires.wheels == nil {
                         Text("Assign wheel positions in Diagnostics.")
                             .font(.caption).foregroundStyle(.secondary)
@@ -43,7 +43,7 @@ struct TireOverview: View {
 /// The axles represent known positions only. Until assignment the ECU reports numbered slots.
 struct TireDiagram: View {
     let sample: TireSample
-    let psi: Bool
+    let units: DisplayUnits
     var compact = false
     var color = Color.accentColor
 
@@ -71,8 +71,8 @@ struct TireDiagram: View {
                         HStack {
                             Text("Sensor \(sensor.id)").foregroundStyle(.secondary)
                             Spacer()
-                            Text(sensor.pressure(psi: psi)).font(.headline)
-                            if let temperature = sensor.temperature(fahrenheit: psi) {
+                            Text(sensor.pressure(psi: units.usesPSI)).font(.headline)
+                            if let temperature = sensor.temperature(units.temperature) {
                                 Text(temperature).foregroundStyle(.secondary)
                                     .frame(minWidth: 56, alignment: .trailing)
                             }
@@ -86,7 +86,7 @@ struct TireDiagram: View {
         .lineLimit(1)
         .minimumScaleFactor(0.65)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(sample.summary(psi: psi))
+        .accessibilityLabel(sample.summary(psi: units.usesPSI))
     }
 
     private func side(_ front: TireSample.Sensor, _ rear: TireSample.Sensor) -> some View {
@@ -100,12 +100,12 @@ struct TireDiagram: View {
 
     private func reading(_ sensor: TireSample.Sensor) -> some View {
         VStack(spacing: 0) {
-            Text(sensor.pressure(psi: psi))
+            Text(sensor.pressure(psi: units.usesPSI))
                 .font(
                     .system(compact ? .headline : .largeTitle, design: .rounded, weight: .semibold)
                 )
                 .contentTransition(.numericText())
-            if !compact, let temperature = sensor.temperature(fahrenheit: psi) {
+            if !compact, let temperature = sensor.temperature(units.temperature) {
                 Text(temperature).font(.subheadline).foregroundStyle(.secondary)
             }
         }

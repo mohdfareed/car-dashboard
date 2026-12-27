@@ -74,7 +74,7 @@ private struct SavedVehicleSection: View {
     let saved: SavedVehicle
 
     var body: some View {
-        let units = session.preferences.units
+        let units = session.units
         let current = session.savedVehicle === saved
         let distance = current ? session.estimate.distance : saved.distance
         let fuel = current ? session.estimate.fuel : saved.fuel

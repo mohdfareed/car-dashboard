@@ -102,7 +102,7 @@ final class Reading {
 
 extension Diagnostics {
     /// Use only known fields. Raw replies and persistent device identifiers stay out.
-    func summary(vehicle: Vehicle, source: Source, units: UnitSystem) -> String {
+    func summary(vehicle: Vehicle, source: Source, units: DisplayUnits) -> String {
         var lines = ["Car Dashboard · \(source.rawValue)", "\(vehicle.name) · \(vehicle.details)"]
         if let scannedAt { lines.append("Scanned \(scannedAt.ISO8601Format())") }
         if let readiness {

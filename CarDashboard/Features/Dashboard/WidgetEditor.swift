@@ -74,7 +74,7 @@ struct WidgetEditor: View {
                     }
                 }
                 Spacer()
-                Text(metric.unit(session.preferences.units)).foregroundStyle(.secondary)
+                Text(metric.unit(session.units)).foregroundStyle(.secondary)
             }
             .contentShape(.rect)
         }

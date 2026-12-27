@@ -6,7 +6,7 @@ struct VehicleTile: View {
     let large: Bool
 
     var body: some View {
-        let us = session.preferences.units == .us
+        let units = session.units
         let tint = session.preferences.color.tint
         VStack(alignment: .leading, spacing: large ? 14 : 6) {
             HStack(spacing: 6) {
@@ -14,7 +14,7 @@ struct VehicleTile: View {
                 Text(large ? metric.name : (metric == .gear ? "Gear" : "Tires"))
                 if metric == .tirePressure {
                     Spacer(minLength: 0)
-                    Text(us ? "psi" : "kPa")
+                    Text(units.usesPSI ? "psi" : "kPa")
                 }
             }
             .foregroundStyle(.secondary)
@@ -22,12 +22,8 @@ struct VehicleTile: View {
             if metric == .gear {
                 GearDisplay(gear: session.gear, color: tint, large: large)
             } else if let tires = session.tires {
-                if large {
-                    TireDiagram(sample: tires, psi: us, color: tint)
-                } else {
-                    TireDiagram(sample: tires, psi: us, compact: true, color: tint)
-                        .frame(height: 48)
-                }
+                TireDiagram(sample: tires, units: units, compact: !large, color: tint)
+                    .frame(height: large ? nil : 48)
                 Text(tires.date, style: .time).font(.caption).foregroundStyle(.secondary)
             } else {
                 Text(session.tireScan == .reading ? "Reading…" : "No reading")

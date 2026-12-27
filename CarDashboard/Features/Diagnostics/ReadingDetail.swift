@@ -7,7 +7,7 @@ struct ReadingDetail: View {
     @Environment(VehicleSession.self) private var session
 
     var body: some View {
-        let units = session.preferences.units
+        let units = session.units
         let reading = session.readings[metric]
         let widget = DashboardWidget(metric)
         let selected = session.preferences.widgets.contains(widget)
@@ -125,7 +125,7 @@ struct ReadingDetail: View {
 private struct HistoryChart: View {
     let samples: [Sample]
     let metric: Metric
-    let units: UnitSystem
+    let units: DisplayUnits
     let tint: Color
 
     var body: some View {

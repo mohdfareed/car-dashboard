@@ -219,6 +219,10 @@ extension RangeTests {
                 .utf8)
         var preferences = try decoder.decode(Preferences.self, from: old)
         #expect(preferences.widgets == [.gauge(.rpm), .gauge(.speed)])
+        #expect(preferences.units == .us)
+        #expect(preferences.temperatureOverride == nil)
+        #expect(preferences.distanceOverride == nil)
+        #expect(preferences.displayUnits() == .us)
         preferences.toggle(.estimatedRange)
         let data = try JSONEncoder().encode(preferences)
         let restored = try decoder.decode(Preferences.self, from: data)
@@ -246,7 +250,7 @@ extension RangeTests {
 
     @Test func tripCostShowsOneCurrencySymbol() {
         let symbol = Locale.current.currencySymbol ?? "$"
-        for units in UnitSystem.allCases {
+        for units in [DisplayUnits.metric, .us] {
             let cost = Metric.tripCost.format(12.34, units, includingUnit: true)
             #expect(Metric.tripCost.unit(units) == symbol)
             #expect(cost.components(separatedBy: symbol).count == 2)

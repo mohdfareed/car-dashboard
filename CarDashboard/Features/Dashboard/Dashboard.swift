@@ -210,7 +210,8 @@ private struct WidgetButton: View {
     private var metric: Metric { widget.metric }
 
     var body: some View {
-        let prefs = session.preferences
+        let units = session.units
+        let color = session.preferences.color
         let value = session.readings[metric]?.value
         Button(action: action) {
             switch widget {
@@ -219,30 +220,30 @@ private struct WidgetButton: View {
                 if large { card.aspectRatio(1 / 0.87, contentMode: .fit) } else { card }
             case .calculation:
                 let card = CalculationWidget(
-                    metric: metric, large: large, value: value, units: prefs.units)
+                    metric: metric, large: large, value: value, units: units)
                 if large { card.aspectRatio(1 / 0.87, contentMode: .fit) } else { card }
             case .gauge(let measurement):
                 if large {
                     Instrument(
-                        metric: measurement, value: value, units: prefs.units, color: prefs.color)
+                        metric: measurement, value: value, units: units, color: color)
                 } else {
                     MiniInstrument(
-                        metric: measurement, value: value, units: prefs.units, color: prefs.color)
+                        metric: measurement, value: value, units: units, color: color)
                 }
             }
         }
         .buttonStyle(.plain)
         .accessibilityLabel(metric.name)
         .accessibilityValue(
-            accessibleValue(value, units: prefs.units)
+            accessibleValue(value, units: units)
         )
         .accessibilityIdentifier("widget.\(metric.rawValue)")
     }
 
-    private func accessibleValue(_ value: Double?, units: UnitSystem) -> String {
+    private func accessibleValue(_ value: Double?, units: DisplayUnits) -> String {
         if metric == .gear { return session.gear?.name ?? "Unavailable" }
         if metric == .tirePressure {
-            return session.tires?.summary(psi: units == .us) ?? "Unavailable"
+            return session.tires?.summary(psi: units.usesPSI) ?? "Unavailable"
         }
         return value == nil ? "Unavailable" : metric.format(value, units, includingUnit: true)
     }
@@ -271,7 +272,7 @@ struct SourceLabel: View {
 private struct MiniInstrument: View {
     let metric: Metric
     let value: Double?
-    let units: UnitSystem
+    let units: DisplayUnits
     let color: DialColor
     @Environment(\.colorScheme) private var scheme
 
@@ -338,7 +339,7 @@ private struct CalculationWidget: View {
     @Environment(VehicleSession.self) private var session
     let large: Bool
     let value: Double?
-    let units: UnitSystem
+    let units: DisplayUnits
 
     var body: some View {
         let fuel = session.readings[.fuel]?.value

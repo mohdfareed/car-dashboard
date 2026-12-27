@@ -3,7 +3,7 @@ import SwiftUI
 struct Instrument: View {
     let metric: Metric
     let value: Double?
-    let units: UnitSystem
+    let units: DisplayUnits
     let color: DialColor
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -116,13 +116,13 @@ private struct DialProgress: View, Animatable {
 // Tick labels don't need to be typeset on every frame of an arc animation.
 private struct DialScale: View {
     let metric: Metric
-    let units: UnitSystem
+    let units: DisplayUnits
 
     var body: some View {
         Canvas { context, size in
             let diameter = size.width
             let scale = metric.scale(units)
-            let divisions = metric == .speed && units == .metric ? 12 : 8
+            let divisions = metric == .speed && units.distance == .kilometers ? 12 : 8
             let steps = divisions * 5
             func point(_ fraction: Double, _ radius: Double) -> CGPoint {
                 let a = Angle.degrees(140 + 260 * fraction).radians

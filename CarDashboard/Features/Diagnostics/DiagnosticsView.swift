@@ -13,8 +13,7 @@ struct DiagnosticsView: View {
                     || metric == .tirePressure)
                 && (search.isEmpty || metric.name.localizedCaseInsensitiveContains(search)
                     || metric.definition.category.rawValue.localizedCaseInsensitiveContains(search)
-                    || metric.unit(session.preferences.units).localizedCaseInsensitiveContains(
-                        search))
+                    || metric.unit(session.units).localizedCaseInsensitiveContains(search))
         }
     }
 
@@ -135,7 +134,7 @@ private struct ReadingRow: View {
     let metric: Metric
 
     var body: some View {
-        let units = session.preferences.units
+        let units = session.units
         let value = session.readings[metric]?.value
         LabeledContent {
             if metric == .gear {

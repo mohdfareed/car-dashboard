@@ -1,12 +1,5 @@
 import Foundation
 
-enum UnitSystem: String, CaseIterable, Codable {
-    case metric = "Metric"
-    case us = "US"
-
-    static var local: Self { Locale.current.measurementSystem == .us ? .us : .metric }
-}
-
 enum Category: String, CaseIterable {
     case toyota = "Toyota"
     case driving = "Driving"
@@ -125,48 +118,44 @@ enum Metric: String, CaseIterable, Identifiable, Codable {
     var name: String { definition.name }
     var symbol: String { definition.symbol }
 
-    func unit(_ units: UnitSystem) -> String {
-        if units == .us {
-            switch definition.unit {
-            case "km/h": return "mph"
-            case "°C": return "°F"
-            case "km": return "mi"
-            case "kPa": return "psi"
-            case "L/h": return "gal/h"
-            case "L": return "gal"
-            case "L/100 km": return "mpg"
-            default: break
-            }
-        }
-        return definition.unit
-    }
-
-    func convert(_ value: Double, _ units: UnitSystem) -> Double {
-        guard units == .us else { return value }
+    func unit(_ units: DisplayUnits) -> String {
         switch definition.unit {
-        case "km/h", "km": return value / 1.609344
-        case "°C": return value * 1.8 + 32
-        case "kPa": return value * 0.14503774
-        case "L/h", "L": return value / 3.785411784
-        case "L/100 km": return value > 0 ? 100 * 3.785411784 / (value * 1.609344) : 0
-        default: return value
+        case "km/h" where units.distance == .miles: "mph"
+        case "km" where units.distance == .miles: "mi"
+        case "°C" where units.temperature == .fahrenheit: "°F"
+        case "kPa" where units.usesPSI: "psi"
+        case "L/h" where units.system == .us: "gal/h"
+        case "L" where units.system == .us: "gal"
+        case "L/100 km" where units.system == .us: "mpg"
+        default: definition.unit
         }
     }
 
-    func scale(_ units: UnitSystem) -> ClosedRange<Double> {
-        if self == .speed && units == .us { return 0...160 }
+    func convert(_ value: Double, _ units: DisplayUnits) -> Double {
+        switch unit(units) {
+        case "mph", "mi": value / 1.609344
+        case "°F": value * 1.8 + 32
+        case "psi": value * 0.14503774
+        case "gal/h", "gal": value / units.litersPerFuelUnit
+        case "mpg": value > 0 ? 100 * units.litersPerFuelUnit / (value * 1.609344) : 0
+        default: value
+        }
+    }
+
+    func scale(_ units: DisplayUnits) -> ClosedRange<Double> {
+        if self == .speed && units.distance == .miles { return 0...160 }
         let range = definition.range
         return convert(range.lowerBound, units)...convert(range.upperBound, units)
     }
 
-    func format(_ value: Double?, _ units: UnitSystem, includingUnit: Bool = false) -> String {
+    func format(_ value: Double?, _ units: DisplayUnits, includingUnit: Bool = false) -> String {
         guard let value else { return "—" }
         if self == .tripCost {
             return value.formatted(
                 .currency(code: Locale.current.currency?.identifier ?? "USD")
                     .precision(.fractionLength(definition.decimals)))
         }
-        let places = definition.unit == "kPa" && units == .us ? 1 : definition.decimals
+        let places = definition.unit == "kPa" && units.usesPSI ? 1 : definition.decimals
         let number = convert(value, units).formatted(
             .number.grouping(.never).precision(.fractionLength(places)))
         guard includingUnit, !unit(units).isEmpty else { return number }

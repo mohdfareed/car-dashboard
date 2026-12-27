@@ -58,7 +58,7 @@ struct TroubleCodesView: View {
             if let frame = report.freezeFrame {
                 Section {
                     ForEach(Metric.sensors.filter { frame.values[$0] != nil }) { metric in
-                        let units = session.preferences.units
+                        let units = session.units
                         LabeledContent(
                             metric.name,
                             value:
@@ -79,30 +79,17 @@ struct TroubleCodesView: View {
                 Text("Tap Read Codes to request a freeze frame for a stored fault.")
                     .foregroundStyle(.secondary)
             }
-            if report.scannedAt != nil {
-                Section {
-                    NavigationLink("Review Diagnostic Report") {
-                        let text = report.summary(
-                            vehicle: session.vehicle, source: session.source,
-                            units: session.preferences.units)
-                        ScrollView {
-                            Text(text).textSelection(.enabled)
-                                .accessibilityIdentifier("diagnosticSummary")
-                                .frame(maxWidth: .infinity, alignment: .leading).padding()
-                        }
-                        .navigationTitle("Diagnostic Report")
-                        .toolbar { ShareLink(item: text) }
-                    }
-                    .accessibilityIdentifier("diagnosticReport")
-                } footer: {
-                    Text(
-                        "Includes vehicle profile, codes, readiness and any freeze frame. Sharing is optional."
-                    )
-                }
-            }
         }
         .navigationTitle("Trouble Codes")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if report.scannedAt != nil {
+                let text = report.summary(
+                    vehicle: session.vehicle, source: session.source, units: session.units)
+                ShareLink(item: text)
+                    .accessibilityLabel("Share Diagnostic Report")
+            }
+        }
     }
 
     private static let descriptions = [

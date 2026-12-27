@@ -4,10 +4,10 @@ struct TireDetails: View {
     @Environment(VehicleSession.self) private var session
 
     var body: some View {
-        let psi = session.preferences.units == .us
+        let units = session.units
         Section {
             if let sample = session.tires {
-                TireDiagram(sample: sample, psi: psi, color: session.preferences.color.tint)
+                TireDiagram(sample: sample, units: units, color: session.preferences.color.tint)
                     .frame(height: 220)
                     .padding(.vertical, 8)
                 LabeledContent("Last reading") {
@@ -31,7 +31,7 @@ struct TireDetails: View {
             HStack {
                 SourceLabel()
                 Spacer()
-                Text(psi ? "psi" : "kPa")
+                Text(units.usesPSI ? "psi" : "kPa")
             }
             .textCase(nil)
         } footer: {
@@ -77,7 +77,7 @@ private struct TireAssignment: View {
     }
 
     var body: some View {
-        let psi = session.preferences.units == .us
+        let psi = session.units.usesPSI
         Form {
             Section {
                 ForEach(TireSample.corners.indices, id: \.self) { index in

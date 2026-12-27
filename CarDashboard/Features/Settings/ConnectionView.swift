@@ -25,7 +25,7 @@ struct ConnectionView: View {
                 if let capacity = session.vehicle.tankLiters {
                     LabeledContent(
                         "Fuel tank",
-                        value: session.preferences.units == .us
+                        value: session.units.system == .us
                             ? "18.5 US gal" : "\(Int(capacity)) L")
                 }
                 NavigationLink("Vehicle Information") {

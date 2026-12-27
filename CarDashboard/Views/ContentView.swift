@@ -2,6 +2,7 @@ import SwiftUI
 
 struct ContentView: View {
     @Environment(\.scenePhase) private var phase
+    @Environment(\.locale) private var locale
     @State private var session: VehicleSession
     @State private var tab = Page.dashboard
 
@@ -38,6 +39,7 @@ struct ContentView: View {
         }
         .environment(session)
         .preferredColorScheme(session.preferences.appearance.scheme)
+        .onChange(of: locale) { session.refreshUnits(for: locale) }
         .onChange(of: phase, initial: true) {
             if phase == .active { session.activate() }
             if phase == .background { session.suspend() }

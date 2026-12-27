@@ -7,13 +7,25 @@ struct VehicleSnapshot: Codable, Equatable {
     let date: Date
     let name: String
     let fuelPercent: Double?
-    let range: String?
-    let distance: String?
-    let distanceUnit: String
-    let economy: String?
+    var range: String?
+    var distance: String?
+    var distanceUnit: String
+    var economy: String?
     let voltage: String?
     let checkEngine: Bool?
     var tires: TireSample?
+    var units: DisplayUnits?
+    var trip: TripReadings?
+
+    // Older summaries only stored formatted text and used one system for all readings.
+    var displayUnits: DisplayUnits { units ?? (distanceUnit == "mi" ? .us : .metric) }
+
+    struct TripReadings: Codable, Equatable {
+        let rangeKilometers: Double?
+        let distanceKilometers: Double?
+        let litersPer100Kilometers: Double?
+        let usesAirFlow: Bool
+    }
 
     static var file: URL? {
         guard let group = Bundle.main.object(forInfoDictionaryKey: "VehicleGroup") as? String,

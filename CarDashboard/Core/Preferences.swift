@@ -1,5 +1,11 @@
 import Foundation
 
+enum UnitSystem: String, CaseIterable, Codable {
+    case system = "System"
+    case metric = "Metric"
+    case us = "US"
+}
+
 enum Appearance: String, CaseIterable, Codable {
     case system = "System"
     case light = "Light"
@@ -58,19 +64,39 @@ struct Preferences: Codable {
     var vehicle: Vehicle?
     var pricePerLiter: Double?
     var fuelPrice: Double? {
-        get { pricePerLiter.map { $0 * (units == .us ? 3.785411784 : 1) } }
+        get { pricePerLiter.map { $0 * displayUnits().litersPerFuelUnit } }
         set {
             pricePerLiter = newValue.flatMap {
-                $0.isFinite && $0 > 0 ? $0 / (units == .us ? 3.785411784 : 1) : nil
+                $0.isFinite && $0 > 0 ? $0 / displayUnits().litersPerFuelUnit : nil
             }
         }
     }
     var widgets = initialWidgets
     var appearance = Appearance.system
     var color = DialColor.blue
-    var units = UnitSystem.local
+    var units = UnitSystem.system
+    var temperatureOverride: TemperatureUnit?
+    var distanceOverride: DistanceUnit?
     var keepAwake = false
     var drive = Drive.city
+
+    func displayUnits(for locale: Locale = .current) -> DisplayUnits {
+        var resolved: DisplayUnits
+        switch units {
+        case .system:
+            resolved = DisplayUnits(
+                system: locale.measurementSystem,
+                temperature: UnitTemperature(forLocale: locale, usage: .general) == .fahrenheit
+                    ? .fahrenheit : .celsius,
+                distance: UnitLength(forLocale: locale, usage: .road) == .miles
+                    ? .miles : .kilometers)
+        case .metric: resolved = .metric
+        case .us: resolved = .us
+        }
+        if let temperatureOverride { resolved.temperature = temperatureOverride }
+        if let distanceOverride { resolved.distance = distanceOverride }
+        return resolved
+    }
 
     mutating func toggle(_ metric: Metric) {
         let widget = DashboardWidget(metric)

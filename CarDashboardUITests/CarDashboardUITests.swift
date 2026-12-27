@@ -137,15 +137,13 @@ struct CarDashboardUITests {
         Attachment.record(app.screenshot().pngRepresentation, named: "Diagnostics-Warning.png")
         app.buttons["troubleCodes"].tap()
         #expect(app.staticTexts["P0455"].waitForExistence(timeout: 4))
-        let report = app.buttons["diagnosticReport"]
-        if !report.isHittable { app.swipeUp() }
-        try #require(report.waitForExistence(timeout: 4))
-        report.tap()
-        let summary = app.staticTexts["diagnosticSummary"]
-        try #require(summary.waitForExistence(timeout: 4))
-        #expect(summary.label.contains("Freeze frame · P0455"))
-        #expect(summary.label.contains("Simulation"))
-        Attachment.record(app.screenshot().pngRepresentation, named: "Report.png")
+        let share = app.buttons["Share Diagnostic Report"]
+        try #require(share.waitForExistence(timeout: 4))
+        #expect(share.isHittable)
+        let frame = app.staticTexts["Freeze frame · P0455"]
+        if !frame.isHittable { app.swipeUp() }
+        #expect(frame.waitForExistence(timeout: 4))
+        Attachment.record(app.screenshot().pngRepresentation, named: "TroubleCodes.png")
     }
 
     private func verifySourceChange(_ app: XCUIApplication) throws {

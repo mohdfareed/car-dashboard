@@ -34,11 +34,6 @@ struct SettingsView: View {
                     } label: {
                         Label("Edit Dashboard", systemImage: "square.grid.2x2")
                     }
-                    Picker(selection: $session.preferences.units) {
-                        ForEach(UnitSystem.allCases, id: \.self) { Text($0.rawValue) }
-                    } label: {
-                        Label("Units", systemImage: "ruler")
-                    }
                     LabeledContent {
                         HStack(spacing: 5) {
                             TextField(
@@ -49,7 +44,7 @@ struct SettingsView: View {
                             .multilineTextAlignment(.trailing)
                             .accessibilityLabel("Fuel price")
                             Text(
-                                "\(Metric.tripCost.unit(session.preferences.units))/\(Metric.tripFuel.unit(session.preferences.units))"
+                                "\(Metric.tripCost.unit(session.units))/\(Metric.tripFuel.unit(session.units))"
                             )
                             .foregroundStyle(.secondary)
                             .fixedSize()
@@ -60,6 +55,29 @@ struct SettingsView: View {
                     Toggle(isOn: $session.preferences.keepAwake) {
                         Label("Keep Screen On", systemImage: "sun.max")
                     }
+                }
+                Section {
+                    Picker(selection: $session.preferences.units) {
+                        ForEach(UnitSystem.allCases, id: \.self) { Text($0.rawValue) }
+                    } label: {
+                        Label("General", systemImage: "ruler")
+                    }
+                    Picker(selection: $session.preferences.temperatureOverride) {
+                        Text("Off").tag(nil as TemperatureUnit?)
+                        ForEach(TemperatureUnit.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                    } label: {
+                        Label("Temperature", systemImage: "thermometer.medium")
+                    }
+                    Picker(selection: $session.preferences.distanceOverride) {
+                        Text("Off").tag(nil as DistanceUnit?)
+                        ForEach(DistanceUnit.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                    } label: {
+                        Label("Distance", systemImage: "road.lanes")
+                    }
+                } header: {
+                    Text("Units")
+                } footer: {
+                    Text("Off follows General. Distance also controls speed and range.")
                 }
                 Section("Appearance") {
                     Picker(selection: $session.preferences.appearance) {

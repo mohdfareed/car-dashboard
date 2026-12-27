@@ -47,7 +47,9 @@ depends on inactivity.
 
 Use the car’s instruments for driving. In **Diagnostics → Trouble Codes**, tap
 **Read Codes** to request a standard freeze frame for a stored fault.
-Review the report before sharing it. The app never clears codes.
+After a scan, tap **Share** to choose where to send the report. It includes
+the vehicle profile, codes, emissions readiness and any freeze frame.
+The report excludes the VIN. The app never clears codes.
 
 ### Camry diagnostics
 

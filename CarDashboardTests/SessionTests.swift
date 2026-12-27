@@ -52,10 +52,15 @@ struct SessionTests {
         session.preferences.widgets.move(fromOffsets: IndexSet(integer: 2), toOffset: 0)
         session.preferences.appearance = .dark
         session.preferences.units = .us
+        session.preferences.temperatureOverride = .celsius
+        session.preferences.distanceOverride = .kilometers
         let restored = Preferences.load(from: defaults)
         #expect(restored.widgets == [.gauge(.speed), .gauge(.load), .gauge(.rpm)])
         #expect(restored.appearance == .dark)
         #expect(restored.units == .us)
+        #expect(restored.temperatureOverride == .celsius)
+        #expect(restored.distanceOverride == .kilometers)
+        #expect(restored.displayUnits() == session.units)
     }
 
     @Test func liveSessionReadsUntilEngineStopsReplying() async throws {

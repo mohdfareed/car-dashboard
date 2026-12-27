@@ -2,6 +2,20 @@ import Foundation
 import SwiftData
 import WidgetKit
 
+extension VehicleSnapshot {
+    fileprivate mutating func apply(_ units: DisplayUnits) {
+        self.units = units
+        // Leave earlier snapshots' numbers and labels together until a fresh reading arrives.
+        guard let trip else { return }
+        distanceUnit = Metric.tripDistance.unit(units)
+        distance = trip.distanceKilometers.map { Metric.tripDistance.format($0, units) }
+        range = trip.rangeKilometers.map { Metric.estimatedRange.format($0, units) }
+        economy = trip.litersPer100Kilometers.map {
+            (trip.usesAirFlow ? "≈" : "") + Metric.economy.format($0, units, includingUnit: true)
+        }
+    }
+}
+
 enum Source: String {
     case simulation = "Simulation"
     case obd = "OBD-II"
@@ -157,23 +171,22 @@ final class VehicleSession {
     }
 
     private func makeSnapshot(name: String, at date: Date) -> VehicleSnapshot? {
-        let units = preferences.units
-        func formatted(_ metric: Metric) -> String? {
-            readings[metric]?.value.map { metric.format($0, units) }
-        }
-        let distance = formatted(.tripDistance)
-        let voltage = formatted(.voltage)
+        let distance = readings[.tripDistance]?.value
+        let voltage = readings[.voltage]?.value
         let fuel = readings[.fuel]?.value
         let light = diagnostics.readiness?.checkEngine
         guard distance != nil || fuel != nil || voltage != nil || light != nil || tires != nil
         else { return nil }
-        return VehicleSnapshot(
-            date: date, name: name, fuelPercent: fuel, range: formatted(.estimatedRange),
-            distance: distance, distanceUnit: Metric.tripDistance.unit(units),
-            economy: formatted(.economy).map {
-                "\(usesAirFlow ? "≈" : "")\($0) \(Metric.economy.unit(units))"
-            },
-            voltage: voltage.map { "\($0) V" }, checkEngine: light, tires: tires)
+        var snapshot = VehicleSnapshot(
+            date: date, name: name, fuelPercent: fuel,
+            distanceUnit: Metric.tripDistance.unit(units),
+            voltage: voltage.map { Metric.voltage.format($0, units, includingUnit: true) },
+            checkEngine: light, tires: tires,
+            trip: .init(
+                rangeKilometers: readings[.estimatedRange]?.value, distanceKilometers: distance,
+                litersPer100Kilometers: readings[.economy]?.value, usesAirFlow: usesAirFlow))
+        snapshot.apply(units)
+        return snapshot
     }
 
     private func saveSnapshot(final: Bool = false) {
@@ -212,9 +225,31 @@ final class VehicleSession {
 
     let adapter = CXConnection()
     private let defaults: UserDefaults
+    private(set) var units: DisplayUnits
     var preferences: Preferences {
-        didSet { preferences.save(to: defaults) }
+        didSet {
+            preferences.save(to: defaults)
+            refreshUnits()
+        }
     }
+
+    func refreshUnits(for locale: Locale = .current) {
+        let updated = preferences.displayUnits(for: locale)
+        guard units != updated else { return }
+        units = updated
+        latestSnapshot?.apply(updated)
+        updateWidgetUnits()
+    }
+
+    private func updateWidgetUnits() {
+        for case let url? in [snapshotURL, previewURL] {
+            guard var snapshot = VehicleSnapshot.load(from: url), snapshot.displayUnits != units
+            else { continue }
+            snapshot.apply(units)
+            if (try? snapshot.save(to: url)) != nil { reloadWidget() }
+        }
+    }
+
     private(set) var source: Source
     private(set) var state = ConnectionState.offline
     private(set) var issue: ConnectionIssue?
@@ -270,7 +305,9 @@ final class VehicleSession {
         history = VehicleHistory(store: historyStore)
         self.snapshotURL = snapshotURL
         self.defaults = defaults
-        preferences = Preferences.load(from: defaults)
+        let saved = Preferences.load(from: defaults)
+        preferences = saved
+        units = saved.displayUnits()
         self.source = source
         adapterID = defaults.string(forKey: "adapter").flatMap(UUID.init(uuidString:))
         adapter.onConnecting = { [weak self] in self?.state = .connecting }
@@ -284,9 +321,11 @@ final class VehicleSession {
             startOBD()
         }
         adapter.onFailure = { [weak self] issue in self?.connectionFailed(issue) }
+        updateWidgetUnits()
     }
 
     func activate() {
+        refreshUnits()
         guard state == .offline, !adapter.scanning else { return }
         if source == .simulation {
             simulate()

@@ -6,4 +6,4 @@ A dated summary for Home Screen widgets can include the profile name, fuel level
 
 In Settings → Vehicle → Vehicle Information, choose Forget Vehicle to delete a car’s history and wheel assignments. Choose Forget Adapter to remove the saved connection and widget summary. Delete the app to remove its settings. Revoke Bluetooth access in Settings under Privacy & Security → Bluetooth.
 
-Car Dashboard sends nothing to the developer and includes no advertising, tracking or analytics. You can review and share a diagnostic report with a recipient you choose. Shared copies are outside the app’s control. Apple may process diagnostics separately according to your device settings.
+Car Dashboard sends nothing to the developer and includes no advertising, tracking or analytics. You can share a diagnostic report from Trouble Codes with a recipient you choose. The report excludes the VIN and engine computer IDs. Shared copies are outside the app’s control. Apple may process diagnostics separately according to your device settings.

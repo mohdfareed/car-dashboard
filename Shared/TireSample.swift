@@ -12,11 +12,11 @@ struct TireSample: Codable, Equatable {
             return (psi ? kPa / 6.894757 : kPa).formatted(.number.precision(.fractionLength(0)))
         }
 
-        func temperature(fahrenheit: Bool) -> String? {
+        func temperature(_ unit: TemperatureUnit) -> String? {
             guard let celsius else { return nil }
-            let value = fahrenheit ? celsius * 1.8 + 32 : celsius
+            let value = unit == .fahrenheit ? celsius * 1.8 + 32 : celsius
             return value.formatted(.number.precision(.fractionLength(0)))
-                + (fahrenheit ? "°F" : "°C")
+                + (unit == .fahrenheit ? "°F" : "°C")
         }
     }
 
