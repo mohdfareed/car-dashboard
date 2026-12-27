@@ -282,7 +282,7 @@ builds and uploads the app. To retry an upload, run **Continuous Deployment**
 manually on `main`. Both paths check the latest push verification for that
 commit. A PR result or a manually run verification doesn't qualify.
 
-1. Register the bundle ID and team in [App.xcconfig](CarDashboard/App.xcconfig)
+1. Register the bundle ID and team in [App.xcconfig](App.xcconfig)
    with Apple and create the matching app record in App Store Connect.
    Enable the same App Group on that ID and the extension ID ending in
    `.Widget`.
@@ -300,7 +300,7 @@ commit. A PR result or a manually run verification doesn't qualify.
 permissions through export without a developer certificate. `fastlane upload`
 uses Xcode cloud signing and uploads an internal-only build. Xcode manages
 the build number during upload, incrementing it when needed. Change
-`MARKETING_VERSION` in [App.xcconfig](CarDashboard/App.xcconfig) only for a
+`MARKETING_VERSION` in [App.xcconfig](App.xcconfig) only for a
 new release version. Check processing and distribution in
 App Store Connect before confirming installation in TestFlight.
 

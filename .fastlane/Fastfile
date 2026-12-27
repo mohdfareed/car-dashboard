@@ -29,7 +29,7 @@ lane :archive do
   app = '../build/CarDashboard.xcarchive/Products/Applications/CarDashboard.app'
   identifier = sh('plutil', '-extract', 'CFBundleIdentifier', 'raw', "#{app}/Info.plist").strip
   entitlements = '../build/CarDashboard.xcent'
-  template = File.read('../Shared/CarDashboard.entitlements')
+  template = File.read('../CarDashboardShared/CarDashboard.entitlements')
   File.write(entitlements, template.gsub('$(APP_BUNDLE_ID)', identifier))
   ["#{app}/PlugIns/CarDashboardWidget.appex", app].each do |bundle|
     sh('codesign', '--sign', '-', '--entitlements', entitlements, bundle)

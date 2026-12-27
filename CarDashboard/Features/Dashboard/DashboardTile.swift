@@ -1,8 +1,7 @@
 import SwiftUI
 
-/// All tile types share the same header and insets. Only the content below it changes.
 struct DashboardTile: View {
-    static let largeHeightRatio: CGFloat = 0.87
+    static let largeHeightRatio = Instrument.heightRatio
 
     @Environment(VehicleSession.self) private var session
     @Environment(\.colorScheme) private var scheme
@@ -24,9 +23,24 @@ struct DashboardTile: View {
 
     var body: some View {
         let units = session.units
-        let color = session.preferences.color
         let value = session.readings[metric]?.value
         Button(action: action) {
+            tile(value: value, units: units)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(metric.name)
+        .accessibilityValue(accessibleValue(value, units: units))
+        .accessibilityIdentifier("widget.\(metric.rawValue)")
+    }
+
+    @ViewBuilder
+    private func tile(value: Double?, units: DisplayUnits) -> some View {
+        let color = session.preferences.color
+        if large, case .gauge = widget {
+            Instrument(metric: metric, value: value, units: units, color: color)
+        } else {
             VStack(alignment: .leading, spacing: large ? 8 : 5) {
                 HStack(spacing: 6) {
                     Image(systemName: metric.symbol)
@@ -50,8 +64,6 @@ struct DashboardTile: View {
                         GearDisplay(gear: session.gear, color: color.tint, large: large)
                     case .tires:
                         TireTile(large: large)
-                    case .gauge where large:
-                        Instrument(metric: metric, value: value, units: units, color: color)
                     case .gauge, .calculation:
                         NumericTile(metric: metric, value: value, large: large)
                     }
@@ -65,12 +77,7 @@ struct DashboardTile: View {
             .background(
                 Color(uiColor: .secondarySystemGroupedBackground), in: .rect(cornerRadius: 23)
             )
-            .contentShape(.rect)
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel(metric.name)
-        .accessibilityValue(accessibleValue(value, units: units))
-        .accessibilityIdentifier("widget.\(metric.rawValue)")
     }
 
     private func accessibleValue(_ value: Double?, units: DisplayUnits) -> String {

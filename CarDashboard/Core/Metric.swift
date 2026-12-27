@@ -73,7 +73,7 @@ enum Metric: String, CaseIterable, Identifiable, Codable {
         case .fuelRemaining: .init("Fuel remaining", .fuel, "fuelpump.fill", "L", digits: 1)
         case .fillCost:
             .init(
-                "Cost to fill", .fuel, "fuelpump", Locale.current.currencySymbol ?? "$", digits: 2)
+                "Cost to fill", .fuel, "tag.fill", Locale.current.currencySymbol ?? "$", digits: 2)
         case .tripDistance:
             .init(
                 "Trip distance", .driving, "point.topleft.down.to.point.bottomright.curvepath",

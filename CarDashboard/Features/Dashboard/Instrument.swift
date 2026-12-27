@@ -38,6 +38,8 @@ struct GaugeBar: View {
 }
 
 struct Instrument: View {
+    static let heightRatio: CGFloat = 0.87
+
     let metric: Metric
     let value: Double?
     let units: DisplayUnits
@@ -71,9 +73,20 @@ struct Instrument: View {
                         .foregroundStyle(.secondary)
                 }
                 .position(x: center.x, y: center.y - size * 0.012)
+                Label {
+                    Text(metric.name)
+                } icon: {
+                    Image(systemName: metric.symbol)
+                        .foregroundStyle(scheme == .dark ? color.highlight : color.tint)
+                }
+                .font(.system(size: size * 0.051, weight: .semibold))
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                .frame(width: size * 0.56)
+                .position(x: center.x, y: size * 0.803)
             }
         }
-        .aspectRatio(1 / 0.82, contentMode: .fit)
+        .aspectRatio(1 / Self.heightRatio, contentMode: .fit)
     }
 }
 
@@ -93,18 +106,17 @@ private struct DialProgress: View, Animatable {
             let diameter = size.width
             let center = CGPoint(x: diameter / 2, y: diameter * 0.49)
             func angle(_ fraction: Double) -> Angle { .degrees(140 + 260 * fraction) }
-            func arc(_ from: Double, _ to: Double, _ radius: Double) -> Path {
+            func arc(to fraction: Double) -> Path {
                 Path { path in
                     path.addArc(
-                        center: center, radius: diameter * radius,
-                        startAngle: angle(from), endAngle: angle(to), clockwise: false)
+                        center: center, radius: diameter * 0.465,
+                        startAngle: angle(0), endAngle: angle(fraction), clockwise: false)
                 }
             }
             let accent = color.highlight
-            let track = StrokeStyle(lineWidth: diameter * 0.029, lineCap: .round)
+            let track = StrokeStyle(lineWidth: diameter * 0.038, lineCap: .round)
             if hasValue {
-                context.stroke(
-                    arc(0, 1, 0.47), with: .color(.secondary.opacity(0.16)), style: track)
+                context.stroke(arc(to: 1), with: .color(.secondary.opacity(0.16)), style: track)
             }
             if hasValue && position > 0 {
                 context.drawLayer { glow in
@@ -113,7 +125,7 @@ private struct DialProgress: View, Animatable {
                             .shadow(color: accent.opacity(0.3), radius: diameter * 0.018))
                     }
                     glow.stroke(
-                        arc(0, position, 0.47),
+                        arc(to: position),
                         with: .conicGradient(
                             Gradient(colors: [accent, color.tint, color.tint, accent]),
                             center: center, angle: angle(0)), style: track)
@@ -144,8 +156,8 @@ private struct DialScale: View {
                 let fraction = Double(i) / Double(steps)
                 let major = i.isMultiple(of: 5)
                 var mark = Path()
-                mark.move(to: point(fraction, 0.444))
-                mark.addLine(to: point(fraction, major ? 0.404 : 0.425))
+                mark.move(to: point(fraction, 0.434))
+                mark.addLine(to: point(fraction, major ? 0.394 : 0.415))
                 context.stroke(
                     mark, with: .color(.primary.opacity(major ? 0.9 : 0.38)),
                     style: .init(lineWidth: diameter * (major ? 0.008 : 0.004), lineCap: .round))
@@ -161,7 +173,7 @@ private struct DialScale: View {
                             .system(size: diameter * fontSize, weight: .semibold, design: .rounded)
                         )
                         .foregroundColor(.primary.opacity(0.82))
-                    context.draw(label, at: point(fraction, 0.359))
+                    context.draw(label, at: point(fraction, 0.349))
                 }
             }
         }

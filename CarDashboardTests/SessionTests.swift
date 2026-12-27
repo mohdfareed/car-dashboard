@@ -357,8 +357,12 @@ extension SessionTests {
             ("Widget-Empty-Small", nil, .dark, CGSize(width: 148, height: 148)),
         ]
         for (name, item, scheme, size) in layouts {
-            try render(VehicleOverview(snapshot: item), name, scheme, size)
+            let widget = VehicleOverview(snapshot: item).tint(DashboardAppearance().color.tint)
+            try render(widget, name, scheme, size)
         }
+        try render(
+            VehicleOverview(snapshot: sample).tint(DialColor.mint.tint), "Widget-Mint", .dark, large
+        )
     }
 
     private func render(_ widget: some View, _ name: String, _ scheme: ColorScheme, _ size: CGSize)

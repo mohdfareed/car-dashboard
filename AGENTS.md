@@ -17,7 +17,9 @@ Check the source and project settings before assuming a design is implemented.
   synchronized folders and shared schemes so a fresh clone builds without
   per-user Xcode settings.
 - Set the minimum iOS version, marketing version and build number in
-  [App.xcconfig](CarDashboard/App.xcconfig). All targets inherit these settings.
+  [App.xcconfig](App.xcconfig). All targets inherit these settings.
+  The app uses [Info.plist](Info.plist) and the widget uses
+  [CarDashboardWidget/Info.plist](CarDashboardWidget/Info.plist).
 - Use the [development commands](README.md#development) from the repository
   root. Keep Zed tasks thin and share the scripts with terminal users.
 - Handle connections and signal decoding in each data source. Give SwiftUI
@@ -38,8 +40,9 @@ Check the source and project settings before assuming a design is implemented.
   detected readings. Keep the OBDb attribution in About and the README.
   Never infer wheel positions from sensor numbers.
 - Call in-app readings dashboard tiles and WidgetKit views Home Screen
-  widgets. `Core/WidgetStore.swift` saves a temporary, labeled simulation
-  preview separately from the last real `Shared/VehicleSnapshot.swift` summary.
+  widgets. Both targets compile `CarDashboardShared/`. `Core/WidgetStore.swift`
+  saves a temporary, labeled simulation preview separately from the last
+  real vehicle snapshot.
 - Only reconnect to a saved CX in the background. Keep trip polling limited
   to trip inputs, enabled alerts and parked tire checks. Stop polling after
   engine shutdown. Automatic tire scans need fresh zero speed and Park.

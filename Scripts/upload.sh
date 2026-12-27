@@ -9,7 +9,7 @@ key="$temp/AuthKey.p8"
 printf '%s\n' "$ASC_PRIVATE_KEY" > "$key"
 unset ASC_PRIVATE_KEY
 
-team=$(awk '$1 == "DEVELOPMENT_TEAM" {print $3}' CarDashboard/App.xcconfig)
+team=$(awk '$1 == "DEVELOPMENT_TEAM" {print $3}' App.xcconfig)
 options="$temp/ExportOptions.plist"
 
 plutil -create xml1 "$options"
