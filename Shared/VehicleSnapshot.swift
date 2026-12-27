@@ -1,5 +1,16 @@
 import Foundation
 
+struct VehicleWarning: Codable, Equatable {
+    let name: String
+    let symbol: String
+
+    static let engine = Self(name: "Check engine", symbol: "engine.combustion.fill")
+    static let abs = Self(name: "ABS", symbol: "abs.brakesignal")
+    static let brake = Self(name: "Brake", symbol: "exclamationmark.brakesignal")
+    static let slip = Self(name: "Slip indicator", symbol: "car.rear.and.tire.marks")
+    static let airbag = Self(name: "Airbag", symbol: "figure.seated.side.left.airbag.on")
+}
+
 /// One local summary shared by the app and its Home Screen extension.
 struct VehicleSnapshot: Codable, Equatable {
     static let kind = "VehicleOverview"
@@ -9,9 +20,13 @@ struct VehicleSnapshot: Codable, Equatable {
     var range: String?
     var distance: String?
     var distanceUnit: String
-    var economy: String?
-    let voltage: String?
-    let checkEngine: Bool?
+    var fillCost: String?
+    var tripCost: String?
+    var warnings: [VehicleWarning]?
+    // Summaries from before the warning list stored just the engine lamp.
+    var checkEngine: Bool?
+    var signs: [VehicleWarning] { warnings ?? (checkEngine == true ? [.engine] : []) }
+    static let diagnosticsURL = URL(string: "cardashboard://diagnostics")!
     var units: DisplayUnits?
     var trip: TripReadings?
 
@@ -21,8 +36,8 @@ struct VehicleSnapshot: Codable, Equatable {
     struct TripReadings: Codable, Equatable {
         let rangeKilometers: Double?
         let distanceKilometers: Double?
-        let litersPer100Kilometers: Double?
-        let usesAirFlow: Bool
+        var litersToFill: Double?
+        var litersUsed: Double?
     }
 
     static var file: URL? {

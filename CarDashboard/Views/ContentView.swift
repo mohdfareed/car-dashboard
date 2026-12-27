@@ -21,6 +21,9 @@ struct ContentView: View {
                 SettingsView()
             }
         }
+        .onOpenURL { url in
+            if url == VehicleSnapshot.diagnosticsURL { tab = .diagnostics }
+        }
         .preferredColorScheme(session.preferences.appearance.scheme)
         .onChange(of: locale) { session.refreshUnits(for: locale) }
         .onChange(of: keepsDisplayOn, initial: true) {

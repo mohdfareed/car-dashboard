@@ -16,8 +16,14 @@ Leaving the app ends simulation and returns to adapter mode.
 to choose and arrange them.
 
 The large **Vehicle Overview** Home Screen widget shows your last readings
-and when they were recorded. In full color it follows **Theme** and **Gauge Color**
-in Settings. iOS controls the colors in tinted mode.
+and when they were recorded. It pairs estimated range with fuel level and
+trip distance with cost. Set a fuel price to estimate the cost of filling
+the tank when its capacity and fuel level are known. Changing the price
+updates both estimates. Tap any reported warning signs to open Diagnostics.
+These are last-known readings. Missing signs do not confirm a fault-free car.
+
+In full color the widget follows **Theme** and **Gauge Color** in Settings.
+iOS controls the colors in tinted mode.
 
 To preview the widget, tap **Try Simulation** and go Home. The labeled preview
 expires after five minutes or when you return to the app or get a live reading.

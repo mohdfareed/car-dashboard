@@ -10,8 +10,8 @@ private struct Entry: TimelineEntry {
         Entry(
             snapshot: .init(
                 date: .now.addingTimeInterval(-720), name: "Toyota Camry", fuelPercent: 73,
-                range: "328", distance: "12.4", distanceUnit: "mi", economy: "24.3 mpg",
-                voltage: "13.9 V", checkEngine: false))
+                range: "293", distance: "14.2", distanceUnit: "mi",
+                fillCost: "$17.48", tripCost: "$2.10"))
     }
 }
 

@@ -21,9 +21,8 @@ struct VehicleOverview: View {
     var body: some View {
         if let snapshot {
             VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 10) {
+                HStack {
                     Image(systemName: "car.side.fill")
-                        .font(.title2)
                         .foregroundStyle(.tint)
                         .widgetAccentable()
                     Text(snapshot.name).font(.headline)
@@ -33,43 +32,58 @@ struct VehicleOverview: View {
                 }
                 Spacer(minLength: 0)
                 HStack {
-                    hero(snapshot)
+                    if let range = snapshot.range {
+                        headline("Estimated range", range, snapshot.distanceUnit)
+                    } else if let fuel = snapshot.fuelPercent {
+                        let percent = fuel.formatted(.number.precision(.fractionLength(0)))
+                        headline("Fuel remaining", percent, "%")
+                    } else if let distance = snapshot.distance {
+                        headline("Last trip", distance, snapshot.distanceUnit)
+                    } else {
+                        Text("Last connection at \(snapshot.date, style: .time)")
+                            .font(.headline)
+                    }
                     Spacer(minLength: 4)
-                    if let fuel = snapshot.fuelPercent {
+                    if snapshot.range != nil, let fuel = snapshot.fuelPercent {
                         Gauge(value: fuel, in: 0...100) {
                             Image(systemName: "fuelpump.fill")
                         } currentValueLabel: {
                             Text(fuel / 100, format: .percent.precision(.fractionLength(0)))
                         }
                         .gaugeStyle(.accessoryCircular)
+                        .scaleEffect(1.7)
+                        .frame(width: 86, height: 86)
                         .widgetAccentable()
                         .accessibilityLabel("Fuel level")
                     }
                 }
                 Spacer(minLength: 0)
-                Divider()
-                if snapshot.range != nil, let distance = snapshot.distance {
-                    row("Trip distance", "road.lanes", "\(distance) \(snapshot.distanceUnit)")
+                if let cost = snapshot.fillCost {
+                    HStack {
+                        Image(systemName: "fuelpump.fill").foregroundStyle(.tint)
+                        Text("Est. cost to fill").font(.subheadline.weight(.medium))
+                        Spacer(minLength: 2)
+                        Text(cost).font(.title3.bold())
+                    }
+                    .padding(12)
+                    .background(.tint.opacity(0.1), in: .rect(cornerRadius: 16))
                 }
-                if let economy = snapshot.economy {
-                    row("Avg. economy", "fuelpump", economy)
+                let trip = tripSummary(snapshot)
+                if !trip.isEmpty {
+                    HStack {
+                        Image(systemName: "road.lanes").foregroundStyle(.secondary)
+                        Text("Last trip")
+                        Spacer(minLength: 2)
+                        Text(trip).fontWeight(.semibold)
+                    }
+                    .font(.subheadline)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
                 }
-                if snapshot.range == nil || snapshot.economy == nil,
-                    snapshot.distance != nil, let voltage = snapshot.voltage
-                {
-                    row("Module voltage", "bolt", voltage)
+                if !snapshot.signs.isEmpty {
+                    Divider()
+                    warningRow(snapshot.signs)
                 }
-                Spacer(minLength: 0)
-                HStack(spacing: 6) {
-                    Image(systemName: "engine.combustion.fill")
-                        .foregroundStyle(snapshot.checkEngine == true ? Color.orange : .secondary)
-                    Text(
-                        snapshot.checkEngine.map {
-                            $0 ? "Check engine light on" : "Check engine light off"
-                        }
-                            ?? "Engine light unavailable")
-                }
-                .font(.subheadline.weight(.medium))
             }
             .lineLimit(1)
             .minimumScaleFactor(0.7)
@@ -79,33 +93,40 @@ struct VehicleOverview: View {
         }
     }
 
-    private func hero(_ snapshot: VehicleSnapshot) -> some View {
+    private func headline(_ title: LocalizedStringKey, _ value: String, _ unit: String) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            if let value = snapshot.range ?? snapshot.distance {
-                Text(snapshot.range == nil ? "Trip distance" : "Estimated range")
-                    .font(.subheadline).foregroundStyle(.secondary)
-                HStack(alignment: .firstTextBaseline, spacing: 5) {
-                    Text(value).font(.system(size: 50, weight: .semibold, design: .rounded))
-                    Text(snapshot.distanceUnit).font(.title3.weight(.medium)).foregroundStyle(
-                        .secondary)
-                }
-            } else if let voltage = snapshot.voltage {
-                Text("Module voltage").font(.subheadline).foregroundStyle(.secondary)
-                Text(voltage).font(.system(.largeTitle, design: .rounded, weight: .semibold))
-            } else {
-                Text("Last connection").font(.subheadline).foregroundStyle(.secondary)
-                Text(snapshot.date, style: .time).font(.title.bold())
+            Text(title).font(.subheadline).foregroundStyle(.secondary)
+            HStack(alignment: .firstTextBaseline, spacing: 5) {
+                Text(value).font(.system(size: 50, weight: .bold, design: .rounded))
+                Text(unit).font(.title3.weight(.medium)).foregroundStyle(.secondary)
             }
         }
     }
 
-    private func row(_ title: String, _ symbol: String, _ value: String) -> some View {
-        HStack {
-            Image(systemName: symbol).foregroundStyle(.secondary).frame(width: 22)
-            Text(title)
-            Spacer(minLength: 2)
-            Text(value).fontWeight(.semibold)
+    private func tripSummary(_ snapshot: VehicleSnapshot) -> String {
+        let distance = snapshot.range == nil && snapshot.fuelPercent == nil
+            ? nil : snapshot.distance.map { "\($0) \(snapshot.distanceUnit)" }
+        return [distance, snapshot.tripCost].compactMap { $0 }.joined(separator: " · ")
+    }
+
+    private func warningRow(_ signs: [VehicleWarning]) -> some View {
+        Link(destination: VehicleSnapshot.diagnosticsURL) {
+            HStack(spacing: 8) {
+                ForEach(signs.prefix(5), id: \.name) { sign in
+                    Image(systemName: sign.symbol)
+                }
+                if signs.count == 1 {
+                    Text(signs[0].name)
+                } else if signs.count > 5 {
+                    Text("+\(signs.count - 5)")
+                }
+                Spacer(minLength: 2)
+                Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary)
+            }
+            .font(.headline)
+            .foregroundStyle(.orange)
+            .padding(.vertical, 4)
         }
-        .font(.subheadline)
+        .accessibilityLabel("Last reported warnings: \(signs.map(\.name).joined(separator: ", "))")
     }
 }

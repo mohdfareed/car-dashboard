@@ -3,16 +3,19 @@ import SwiftData
 import WidgetKit
 
 extension VehicleSnapshot {
-    fileprivate mutating func apply(_ units: DisplayUnits) {
+    fileprivate mutating func apply(_ units: DisplayUnits, price: Double?) {
         self.units = units
         // Leave earlier snapshots' numbers and labels together until a fresh reading arrives.
         guard let trip else { return }
         distanceUnit = Metric.tripDistance.unit(units)
         distance = trip.distanceKilometers.map { Metric.tripDistance.format($0, units) }
         range = trip.rangeKilometers.map { Metric.estimatedRange.format($0, units) }
-        economy = trip.litersPer100Kilometers.map {
-            (trip.usesAirFlow ? "≈" : "") + Metric.economy.format($0, units, includingUnit: true)
+        func cost(_ liters: Double?) -> String? {
+            guard let liters, let price, price > 0 else { return nil }
+            return Metric.tripCost.format(liters * price, units)
         }
+        fillCost = cost(trip.litersToFill)
+        tripCost = cost(trip.litersUsed)
     }
 }
 
@@ -156,36 +159,48 @@ final class VehicleSession {
         readings[.estimatedRange]?.record(range, at: now)
     }
 
+    var activeWarnings: [VehicleWarning] {
+        var signs: [VehicleWarning] = []
+        if diagnostics.readiness?.checkEngine == true { signs.append(.engine) }
+        if warningLights?.abs == true { signs.append(.abs) }
+        if warningLights?.brake == true { signs.append(.brake) }
+        if warningLights?.slip == true { signs.append(.slip) }
+        if warningLights?.airbag == true { signs.append(.airbag) }
+        return signs
+    }
+
     // Retain the last good sample through the missed replies that signal a disconnect.
     private func captureSnapshot() {
         guard snapshotURL != nil, source == .obd, state == .live else { return }
         let date = Date.now
         if let latestSnapshot, date.timeIntervalSince(latestSnapshot.date) < 1,
-            latestSnapshot.checkEngine == diagnostics.readiness?.checkEngine
+            latestSnapshot.signs == activeWarnings
         {
             return
         }
         if let snapshot = makeSnapshot(name: vehicle.name, at: date) {
+            let changed = (latestSnapshot?.signs ?? []) != snapshot.signs
             latestSnapshot = snapshot
+            if changed { saveSnapshot(final: true) }
         }
     }
 
     private func makeSnapshot(name: String, at date: Date) -> VehicleSnapshot? {
         let distance = readings[.tripDistance]?.value
-        let voltage = readings[.voltage]?.value
         let fuel = readings[.fuel]?.value
-        let light = diagnostics.readiness?.checkEngine
-        guard distance != nil || fuel != nil || voltage != nil || light != nil
+        let warnings = activeWarnings
+        guard distance != nil || fuel != nil || !warnings.isEmpty || diagnostics.readiness != nil
         else { return nil }
+        let toFill = vehicle.tankLiters.flatMap { capacity in
+            Trip.remaining(level: fuel, capacity: capacity).map { capacity - $0 }
+        }
         var snapshot = VehicleSnapshot(
             date: date, name: name, fuelPercent: fuel,
-            distanceUnit: Metric.tripDistance.unit(units),
-            voltage: voltage.map { Metric.voltage.format($0, units, includingUnit: true) },
-            checkEngine: light,
+            distanceUnit: Metric.tripDistance.unit(units), warnings: warnings,
             trip: .init(
                 rangeKilometers: readings[.estimatedRange]?.value, distanceKilometers: distance,
-                litersPer100Kilometers: readings[.economy]?.value, usesAirFlow: usesAirFlow))
-        snapshot.apply(units)
+                litersToFill: toFill, litersUsed: readings[.tripFuel]?.value))
+        snapshot.apply(units, price: preferences.pricePerLiter)
         return snapshot
     }
 
@@ -241,7 +256,7 @@ final class VehicleSession {
             if preferences.color != oldValue.color || preferences.appearance != oldValue.appearance {
                 updateWidgetAppearance()
             }
-            refreshUnits()
+            refreshUnits(priceChanged: preferences.pricePerLiter != oldValue.pricePerLiter)
         }
     }
 
@@ -254,19 +269,20 @@ final class VehicleSession {
         reloadWidget()
     }
 
-    func refreshUnits(for locale: Locale = .current) {
+    func refreshUnits(for locale: Locale = .current, priceChanged: Bool = false) {
         let updated = preferences.displayUnits(for: locale)
-        guard units != updated else { return }
+        guard units != updated || priceChanged else { return }
         units = updated
-        latestSnapshot?.apply(updated)
-        updateWidgetUnits()
+        latestSnapshot?.apply(updated, price: preferences.pricePerLiter)
+        updateWidgetSummary()
     }
 
-    private func updateWidgetUnits() {
+    private func updateWidgetSummary() {
         for case let url? in [snapshotURL, previewURL] {
-            guard var snapshot = VehicleSnapshot.load(from: url), snapshot.displayUnits != units
-            else { continue }
-            snapshot.apply(units)
+            guard let saved = VehicleSnapshot.load(from: url) else { continue }
+            var snapshot = saved
+            snapshot.apply(units, price: preferences.pricePerLiter)
+            guard snapshot != saved else { continue }
             if (try? snapshot.save(to: url)) != nil { reloadWidget() }
         }
     }
@@ -348,7 +364,7 @@ final class VehicleSession {
             startOBD()
         }
         adapter.onFailure = { [weak self] issue in self?.connectionFailed(issue) }
-        updateWidgetUnits()
+        updateWidgetSummary()
         updateWidgetAppearance()
     }
 
@@ -638,6 +654,7 @@ final class VehicleSession {
             let warnings = try await reader.warningLights()
             guard vehicle == .camry else { return }
             warningLights = warnings
+            captureSnapshot()
             nextWarnings = Date.now.addingTimeInterval(warnings == nil ? 60 : 5)
         }
     }

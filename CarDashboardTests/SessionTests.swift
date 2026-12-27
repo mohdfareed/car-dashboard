@@ -199,6 +199,7 @@ extension SessionTests {
         }
         session.activate()
         session.setSimulatedFault(true)
+        session.setSimulatedWarnings(true)
         let fuel = try #require(session.readings[.fuel]?.value)
         session.suspend()
         #expect(session.source == .obd)
@@ -207,7 +208,7 @@ extension SessionTests {
         let preview = try #require(entries.first?.snapshot)
         #expect(preview.name == "Simulation")
         #expect(preview.fuelPercent == fuel)
-        #expect(preview.checkEngine == true)
+        #expect(preview.signs == [.engine, .abs, .slip, .airbag])
         #expect(entries.count == 2)
         #expect(entries.last?.date == preview.date.addingTimeInterval(300))
         #expect(entries.last?.snapshot == nil)
@@ -250,7 +251,7 @@ extension SessionTests {
         session.suspend()
         let snapshot = try #require(VehicleSnapshot.load(from: url))
         #expect(snapshot.name == "Toyota Camry")
-        #expect(snapshot.checkEngine == true)
+        #expect(snapshot.signs == [.engine])
         #expect(snapshot.distanceUnit == "mi")
         #expect(snapshot.range == nil)
         #expect(snapshot.fuelPercent == nil)
@@ -358,15 +359,17 @@ extension SessionTests {
     @Test func homeScreenWidgetLayouts() throws {
         let sample = VehicleSnapshot(
             date: .now.addingTimeInterval(-720), name: "Toyota Camry", fuelPercent: 73,
-            range: "328", distance: "12.4", distanceUnit: "mi", economy: "24.3 mpg",
-            voltage: "13.9 V", checkEngine: false)
+            range: "293", distance: "14.2", distanceUnit: "mi",
+            fillCost: "$17.48", tripCost: "$2.10")
         let limited = VehicleSnapshot(
             date: .now.addingTimeInterval(-7200), name: "Toyota Camry", fuelPercent: nil,
-            range: nil, distance: "12.4", distanceUnit: "mi", economy: "≈24.3 mpg",
-            voltage: "13.9 V", checkEngine: true)
+            range: nil, distance: "12.4", distanceUnit: "mi", warnings: [.engine])
+        var flagged = sample
+        flagged.warnings = [.engine, .abs, .brake, .slip, .airbag]
         let large = CGSize(width: 330, height: 345)
         let layouts: [(String, VehicleSnapshot?, ColorScheme, CGSize)] = [
             ("Widget", sample, .light, large), ("Widget-Dark", limited, .dark, large),
+            ("Widget-Warnings", flagged, .dark, CGSize(width: 292, height: 311)),
             ("Widget-Empty", nil, .light, large),
             ("Widget-Empty-Small", nil, .dark, CGSize(width: 148, height: 148)),
         ]

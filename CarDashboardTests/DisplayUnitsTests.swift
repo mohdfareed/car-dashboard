@@ -81,14 +81,21 @@ struct DisplayUnitsTests {
         let date = Date.now.addingTimeInterval(-600)
         let snapshot = VehicleSnapshot(
             date: date, name: "Sample", fuelPercent: 50, range: "101", distance: "16.1",
-            distanceUnit: "km", economy: nil, voltage: nil, checkEngine: false,
+            distanceUnit: "km",
             units: .metric,
             trip: .init(
                 rangeKilometers: 100.6, distanceKilometers: 16.09344,
-                litersPer100Kilometers: nil, usesAirFlow: false))
+                litersToFill: 35, litersUsed: 2))
         try snapshot.save(to: url)
+        session.preferences.pricePerLiter = 1.25
+        let priced = try #require(VehicleSnapshot.forWidget(from: url))
+        #expect(priced.fillCost == Metric.tripCost.format(43.75, .metric))
+        #expect(priced.tripCost == Metric.tripCost.format(2.5, .metric))
+        #expect(priced.date == date)
+        session.preferences.pricePerLiter = nil
         session.preferences.distanceOverride = .miles
         let miles = try #require(VehicleSnapshot.forWidget(from: url))
+        #expect(miles.fillCost == nil && miles.tripCost == nil)
         #expect(miles.range == Metric.estimatedRange.format(100.6, .us))
         #expect(miles.distance == Metric.tripDistance.format(16.09344, .us))
         #expect(miles.distanceUnit == "mi")

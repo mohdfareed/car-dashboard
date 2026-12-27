@@ -7,10 +7,10 @@ struct WarningLightsView: View {
         let lights = session.warningLights
         List {
             Section {
-                lamp("ABS", "abs.brakesignal", lights?.abs)
-                lamp("Brake", "exclamationmark.brakesignal", lights?.brake)
-                lamp("Slip indicator", "car.rear.and.tire.marks", lights?.slip)
-                lamp("Airbag", "figure.seated.side.left.airbag.on", lights?.airbag)
+                lamp(.abs, lights?.abs)
+                lamp(.brake, lights?.brake)
+                lamp(.slip, lights?.slip)
+                lamp(.airbag, lights?.airbag)
             } header: {
                 SourceLabel().textCase(nil)
             } footer: {
@@ -23,15 +23,15 @@ struct WarningLightsView: View {
         .navigationBarTitleDisplayMode(.inline)
     }
 
-    private func lamp(_ name: String, _ symbol: String, _ on: Bool?) -> some View {
+    private func lamp(_ sign: VehicleWarning, _ on: Bool?) -> some View {
         LabeledContent {
             Text(on.map { $0 ? "On" : "Off" } ?? "Unavailable")
                 .foregroundStyle(on == true ? Color.orange : .secondary)
         } label: {
             Label {
-                Text(name)
+                Text(sign.name)
             } icon: {
-                Image(systemName: symbol)
+                Image(systemName: sign.symbol)
                     .foregroundStyle(on == true ? Color.orange : .accentColor)
             }
         }
