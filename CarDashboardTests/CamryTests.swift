@@ -195,7 +195,6 @@ struct CamryTests {
         }
         session.setTireOrder([3, 1, 4, 2])
         #expect(session.tires?.wheels?.map(\.kPa) == [225, 230, 225, 220])
-        #expect(VehicleSnapshot.load(from: url)?.tires == session.tires)
         session.suspend()
         #expect(session.tires == nil && session.warningLights == nil && session.gear == nil)
         session.select(.simulation)

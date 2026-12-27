@@ -24,7 +24,7 @@ struct VehicleOverview: View {
                 HStack(spacing: 10) {
                     Image(systemName: "car.side.fill")
                         .font(.title2)
-                        .foregroundStyle(.blue)
+                        .foregroundStyle(.tint)
                         .widgetAccentable()
                     Text(snapshot.name).font(.headline)
                     Spacer(minLength: 2)
@@ -42,7 +42,6 @@ struct VehicleOverview: View {
                             Text(fuel / 100, format: .percent.precision(.fractionLength(0)))
                         }
                         .gaugeStyle(.accessoryCircular)
-                        .tint(.blue)
                         .widgetAccentable()
                         .accessibilityLabel("Fuel level")
                     }

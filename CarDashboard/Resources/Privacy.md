@@ -4,7 +4,7 @@ Connect in Background is on by default for your saved adapter. The app can recon
 
 The app checks the vehicle identification number (VIN) on your device. The full VIN and engine computer IDs stay in memory during the connection. To recognize a returning car, the app saves a fingerprint of its verified VIN and the last four characters. It saves the profile, wheel assignments and combined distance and fuel totals for that car. Simulation uses sample data and never updates saved vehicles.
 
-A dated summary for Home Screen widgets can include the profile name, fuel level, range, trip distance, economy, voltage, check engine status and recent tire readings. The app also stores your adapter’s Bluetooth identifier, fallback profile, fuel price, dashboard layout and preferences. App data may be included in your device backups.
+The Home Screen widget receives your theme and gauge color, plus a dated summary that can include the profile name, fuel level, range, trip distance, economy, voltage and check engine status. The app also stores your adapter’s Bluetooth identifier, fallback profile, fuel price, dashboard layout and preferences. App data may be included in your device backups.
 
 Trying Simulation creates a separate, labeled widget preview. It expires after five minutes and never replaces your saved vehicle summary or driving history.
 

@@ -3,7 +3,6 @@ import Foundation
 /// One local summary shared by the app and its Home Screen extension.
 struct VehicleSnapshot: Codable, Equatable {
     static let kind = "VehicleOverview"
-    static let tireKind = "TirePressure"
     let date: Date
     let name: String
     let fuelPercent: Double?
@@ -13,7 +12,6 @@ struct VehicleSnapshot: Codable, Equatable {
     var economy: String?
     let voltage: String?
     let checkEngine: Bool?
-    var tires: TireSample?
     var units: DisplayUnits?
     var trip: TripReadings?
 

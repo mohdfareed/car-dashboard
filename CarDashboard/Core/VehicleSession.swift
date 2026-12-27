@@ -157,10 +157,10 @@ final class VehicleSession {
     }
 
     // Retain the last good sample through the missed replies that signal a disconnect.
-    private func captureSnapshot(force: Bool = false) {
+    private func captureSnapshot() {
         guard snapshotURL != nil, source == .obd, state == .live else { return }
         let date = Date.now
-        if !force, let latestSnapshot, date.timeIntervalSince(latestSnapshot.date) < 1,
+        if let latestSnapshot, date.timeIntervalSince(latestSnapshot.date) < 1,
             latestSnapshot.checkEngine == diagnostics.readiness?.checkEngine
         {
             return
@@ -175,13 +175,13 @@ final class VehicleSession {
         let voltage = readings[.voltage]?.value
         let fuel = readings[.fuel]?.value
         let light = diagnostics.readiness?.checkEngine
-        guard distance != nil || fuel != nil || voltage != nil || light != nil || tires != nil
+        guard distance != nil || fuel != nil || voltage != nil || light != nil
         else { return nil }
         var snapshot = VehicleSnapshot(
             date: date, name: name, fuelPercent: fuel,
             distanceUnit: Metric.tripDistance.unit(units),
             voltage: voltage.map { Metric.voltage.format($0, units, includingUnit: true) },
-            checkEngine: light, tires: tires,
+            checkEngine: light,
             trip: .init(
                 rangeKilometers: readings[.estimatedRange]?.value, distanceKilometers: distance,
                 litersPer100Kilometers: readings[.economy]?.value, usesAirFlow: usesAirFlow))
@@ -190,15 +190,11 @@ final class VehicleSession {
     }
 
     private func saveSnapshot(final: Bool = false) {
-        guard let snapshotURL, var snapshot = latestSnapshot else { return }
+        guard let snapshotURL, let snapshot = latestSnapshot else { return }
         if let lastSave,
             snapshot.date == lastSave || (!final && snapshot.date.timeIntervalSince(lastSave) < 300)
         {
             return
-        }
-        if snapshot.tires == nil, vehicle == .camry {
-            // A later engine sample must never make an old pressure reading look current.
-            snapshot.tires = VehicleSnapshot.load(from: snapshotURL)?.tires
         }
         guard (try? snapshot.save(to: snapshotURL)) != nil else { return }
         defaults.set(savedVehicle?.key, forKey: "snapshotVehicle")
@@ -233,7 +229,6 @@ final class VehicleSession {
     private func reloadWidget() {
         if let snapshotURL, snapshotURL == VehicleSnapshot.file {
             WidgetCenter.shared.reloadTimelines(ofKind: VehicleSnapshot.kind)
-            WidgetCenter.shared.reloadTimelines(ofKind: VehicleSnapshot.tireKind)
         }
     }
 
@@ -243,8 +238,20 @@ final class VehicleSession {
     var preferences: Preferences {
         didSet {
             preferences.save(to: defaults)
+            if preferences.color != oldValue.color || preferences.appearance != oldValue.appearance {
+                updateWidgetAppearance()
+            }
             refreshUnits()
         }
+    }
+
+    private func updateWidgetAppearance() {
+        guard let snapshotURL else { return }
+        let style = DashboardAppearance(theme: preferences.appearance, color: preferences.color)
+        guard style != DashboardAppearance.load(beside: snapshotURL),
+            (try? style.save(beside: snapshotURL)) != nil
+        else { return }
+        reloadWidget()
     }
 
     func refreshUnits(for locale: Locale = .current) {
@@ -342,6 +349,7 @@ final class VehicleSession {
         }
         adapter.onFailure = { [weak self] issue in self?.connectionFailed(issue) }
         updateWidgetUnits()
+        updateWidgetAppearance()
     }
 
     func restoreConnection() {
@@ -593,8 +601,6 @@ final class VehicleSession {
         guard source == .obd else { return }
         savedVehicle?.tireOrder = order
         history.save()
-        captureSnapshot(force: true)
-        saveSnapshot(final: true)
     }
 
     // Serialize the extra reads with the existing CX loop. Back off on missing replies.
@@ -609,8 +615,6 @@ final class VehicleSession {
             if let sample {
                 tires = sample
                 supported.insert(.tirePressure)
-                captureSnapshot(force: true)
-                saveSnapshot(final: true)
             }
             return
         }

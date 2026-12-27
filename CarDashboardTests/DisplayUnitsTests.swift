@@ -82,7 +82,7 @@ struct DisplayUnitsTests {
         let snapshot = VehicleSnapshot(
             date: date, name: "Sample", fuelPercent: 50, range: "101", distance: "16.1",
             distanceUnit: "km", economy: nil, voltage: nil, checkEngine: false,
-            tires: Drive.tires(at: date), units: .metric,
+            units: .metric,
             trip: .init(
                 rangeKilometers: 100.6, distanceKilometers: 16.09344,
                 litersPer100Kilometers: nil, usesAirFlow: false))
@@ -97,7 +97,6 @@ struct DisplayUnitsTests {
         session.preferences.temperatureOverride = .fahrenheit
         let warmer = try #require(VehicleSnapshot.forWidget(from: url))
         #expect(warmer.displayUnits.temperature == .fahrenheit)
-        #expect(warmer.tires == snapshot.tires)
         #expect(warmer.date == snapshot.date)
         session.preferences.distanceOverride = nil
         let reset = try #require(VehicleSnapshot.forWidget(from: url))

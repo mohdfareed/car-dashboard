@@ -208,7 +208,6 @@ extension SessionTests {
         #expect(preview.name == "Simulation")
         #expect(preview.fuelPercent == fuel)
         #expect(preview.checkEngine == true)
-        #expect(preview.tires?.wheels?.count == 4)
         #expect(entries.count == 2)
         #expect(entries.last?.date == preview.date.addingTimeInterval(300))
         #expect(entries.last?.snapshot == nil)
@@ -323,6 +322,39 @@ extension SessionTests {
         Attachment.record(try #require(image.pngData()), named: "\(name).png")
     }
 
+    @Test func widgetAppearanceBeforeFirstDrive() throws {
+        let suite = UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        let url = FileManager.default.temporaryDirectory.appending(path: suite)
+        defer {
+            defaults.removePersistentDomain(forName: suite)
+            try? FileManager.default.removeItem(at: url.appendingPathExtension("appearance"))
+        }
+        let session = VehicleSession(defaults: defaults, snapshotURL: url)
+        session.preferences.color = .mint
+        session.preferences.appearance = .dark
+        let expected = DashboardAppearance(theme: .dark, color: .mint)
+        #expect(DashboardAppearance.load(beside: url) == expected)
+        #expect(VehicleSnapshot.load(from: url) == nil)
+        session.preferences.appearance = .system
+        session.preferences.color = .blue
+        #expect(DashboardAppearance.load(beside: url) == DashboardAppearance())
+    }
+
+    @Test func tireDiagramLayouts() throws {
+        let mapped = Drive.tires(at: .now)
+        var numbered = mapped
+        numbered.order = nil
+        #expect(numbered.summary(psi: false).contains("Sensor 1 228 kPa"))
+        #expect(mapped.summary(psi: true).contains("Front left 33 psi"))
+        #expect(numbered.wheels == nil)
+        let size = CGSize(width: 330, height: 345)
+        try render(TireDiagram(sample: numbered, units: .metric), "Tires-Unassigned", .light, size)
+        try render(
+            TireDiagram(sample: mapped, units: .us).environment(\.layoutDirection, .rightToLeft),
+            "Tires-RTL", .dark, size)
+    }
+
     @Test func homeScreenWidgetLayouts() throws {
         let sample = VehicleSnapshot(
             date: .now.addingTimeInterval(-720), name: "Toyota Camry", fuelPercent: 73,
@@ -333,22 +365,6 @@ extension SessionTests {
             range: nil, distance: "12.4", distanceUnit: "mi", economy: "≈24.3 mpg",
             voltage: "13.9 V", checkEngine: true)
         let large = CGSize(width: 330, height: 345)
-        var mapped = sample
-        mapped.tires = Drive.tires(at: .now.addingTimeInterval(-1_800))
-        var numbered = mapped
-        numbered.tires?.order = nil
-        #expect(numbered.tires?.summary(psi: false).contains("Sensor 1 228 kPa") == true)
-        #expect(mapped.tires?.summary(psi: true).contains("Front left 33 psi") == true)
-        #expect(numbered.tires?.wheels == nil)
-        for (name, item, scheme) in [
-            ("Tires", mapped, ColorScheme.light), ("Tires-Dark", mapped, .dark),
-            ("Tires-Unassigned", numbered, .light), ("Tires-Unavailable", limited, .dark),
-        ] {
-            try render(TireOverview(snapshot: item), name, scheme, large)
-        }
-        try render(
-            TireOverview(snapshot: mapped).environment(\.layoutDirection, .rightToLeft),
-            "Tires-RTL", .light, large)
         let layouts: [(String, VehicleSnapshot?, ColorScheme, CGSize)] = [
             ("Widget", sample, .light, large), ("Widget-Dark", limited, .dark, large),
             ("Widget-Empty", nil, .light, large),

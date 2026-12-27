@@ -1,44 +1,4 @@
 import SwiftUI
-import WidgetKit
-
-struct TireOverview: View {
-    let snapshot: VehicleSnapshot?
-
-    var body: some View {
-        if let snapshot {
-            let units = snapshot.displayUnits
-            VStack(alignment: .leading, spacing: 12) {
-                HStack(spacing: 8) {
-                    Image(systemName: "tirepressure")
-                        .foregroundStyle(.tint).font(.title2).widgetAccentable()
-                    Text(snapshot.name).font(.headline)
-                    Spacer(minLength: 0)
-                    if let tires = snapshot.tires {
-                        Text(.currentDate, format: .reference(to: tires.date, maxFieldCount: 1))
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
-                }
-                if let tires = snapshot.tires {
-                    Text(units.usesPSI ? "Tire pressure · psi" : "Tire pressure · kPa")
-                        .font(.subheadline).foregroundStyle(.secondary)
-                    TireDiagram(sample: tires, units: units)
-                    if tires.wheels == nil {
-                        Text("Assign wheel positions in Diagnostics.")
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
-                } else {
-                    Text("No tire readings").font(.headline).foregroundStyle(.secondary)
-                    Spacer()
-                }
-            }
-            .lineLimit(1)
-            .minimumScaleFactor(0.7)
-            .privacySensitive()
-        } else {
-            DisconnectedWidgetView()
-        }
-    }
-}
 
 /// The axles represent known positions only. Until assignment the ECU reports numbered slots.
 struct TireDiagram: View {
@@ -137,10 +97,10 @@ struct TireDiagram: View {
     private func axle(wheel: CGFloat, length: CGFloat) -> some View {
         HStack(spacing: 0) {
             RoundedRectangle(cornerRadius: wheel * 0.35)
-                .fill(color.gradient).frame(width: wheel, height: length).widgetAccentable()
+                .fill(color.gradient).frame(width: wheel, height: length)
             Spacer(minLength: 0)
             RoundedRectangle(cornerRadius: wheel * 0.35)
-                .fill(color.gradient).frame(width: wheel, height: length).widgetAccentable()
+                .fill(color.gradient).frame(width: wheel, height: length)
         }
     }
 }

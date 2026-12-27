@@ -6,25 +6,6 @@ enum UnitSystem: String, CaseIterable, Codable {
     case us = "US"
 }
 
-enum Appearance: String, CaseIterable, Codable {
-    case system = "System"
-    case light = "Light"
-    case dark = "Dark"
-}
-
-enum DialColor: String, CaseIterable, Codable {
-    case blue = "Blue"
-    case cyan = "Cyan"
-    case teal = "Teal"
-    case mint = "Mint"
-    case green = "Green"
-    case indigo = "Indigo"
-    case purple = "Purple"
-    case pink = "Pink"
-    case red = "Red"
-    case orange = "Orange"
-}
-
 // Keep the original stored measurement names so existing dashboard layouts still load.
 enum DashboardWidget: RawRepresentable, Identifiable, Hashable, Codable {
     case gauge(Metric)

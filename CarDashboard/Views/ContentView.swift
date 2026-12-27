@@ -34,32 +34,7 @@ struct ContentView: View {
     }
 }
 
-extension Appearance {
-    var scheme: ColorScheme? {
-        switch self {
-        case .system: nil
-        case .light: .light
-        case .dark: .dark
-        }
-    }
-}
-
 extension DialColor {
-    var tint: Color {
-        switch self {
-        case .blue: .blue
-        case .cyan: .cyan
-        case .teal: .teal
-        case .green: .green
-        case .indigo: .indigo
-        case .pink: .pink
-        case .red: .red
-        case .mint: .mint
-        case .purple: .purple
-        case .orange: .orange
-        }
-    }
-
     var highlight: Color {
         switch self {
         case .blue: .cyan

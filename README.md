@@ -15,12 +15,14 @@ Leaving the app ends simulation and returns to adapter mode.
 **Dashboard tiles** show readings inside the app. Use **Edit Dashboard**
 to choose and arrange them.
 
-**Vehicle Overview** and **Tire Pressure** are large Home Screen widgets.
-Stack them to see the last vehicle summary and the most recent tire readings.
-Each shows its own age. To preview both widgets, tap **Try Simulation**
-and go Home. The separate **Simulation** preview expires after five minutes
-or when you return to the app or get a live reading. The widgets return
-to your last real summary or **No car connected**. iOS schedules refreshes.
+The large **Vehicle Overview** Home Screen widget shows your last readings
+and when they were recorded. In full color it follows **Theme** and **Gauge Color**
+in Settings. iOS controls the colors in tinted mode.
+
+To preview the widget, tap **Try Simulation** and go Home. The labeled preview
+expires after five minutes or when you return to the app or get a live reading.
+The widget returns to your last real summary or **No car connected**.
+iOS schedules refreshes.
 
 ### Connecting to a 2010 Toyota Camry 3.5L V6
 
@@ -112,7 +114,7 @@ flowchart LR
     Session <-->|Per vehicle totals| SwiftData
     Session --> Dashboard
     Session --> Diagnostics
-    Session -->|Dated readings| Widgets[Vehicle Overview and Tire Pressure]
+    Session -->|Dated readings| Widget[Vehicle Overview]
 ```
 
 The [reader](CarDashboard/Sources/OBD) handles 11-bit CAN responses, discovers
@@ -174,7 +176,7 @@ Open `Tests.xcresult` in Xcode for individual test results.
 Each test run saves it beside `xcodebuild.log` in a new `build/tests.*` folder.
 The adjacent `screenshots/` folder contains named PNG files from the same run.
 Swift Testing covers synthetic CX responses, trip and range calculations,
-SwiftData history across launches, session isolation and Home Screen widgets.
+SwiftData history across launches, session isolation and the Home Screen widget.
 XCUIAutomation checks both Duo layouts, dashboard tile editing, vehicle
 information and simulated diagnostics. Hardware pairing
 requires a physical iPhone and CX.
