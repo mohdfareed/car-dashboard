@@ -121,6 +121,11 @@ struct SettingsView: View {
                 }
                 Section {
                     NavigationLink {
+                        DeveloperView()
+                    } label: {
+                        Label("Developer", systemImage: "hammer")
+                    }
+                    NavigationLink {
                         AboutView()
                     } label: {
                         Label("About", systemImage: "info.circle")

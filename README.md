@@ -72,6 +72,31 @@ After a scan, tap **Share** to choose where to send the report. It includes
 the vehicle profile, codes, emissions readiness and any freeze frame.
 The report excludes the VIN. The app never clears codes.
 
+### Recording a connection test
+
+While parked, open **Settings → Developer → Record Test** before pairing.
+This records the normal connection path, including failed attempts and retries.
+It sends no extra commands. Recording starts immediately and ends after
+30 minutes, at 6 MB, or when you switch to Simulation.
+
+1. Open **Vehicle** on the recording screen, select the CX and accept pairing.
+   If setup fails, keep the recording running through a retry.
+2. Review the **Integration report**. With the Camry in Park, check the gear,
+   transmission, warning lights and tire results. Use **Tire Pressure → Read
+   Tires** for a manual retry while parked. If automatic profile matching
+   fails, check **Vehicle** before leaving.
+3. While connected with background updates enabled, lock the phone briefly
+   and return. **Background readings** requires a successful offscreen read.
+   A checkmark means a reading was available, not that the vehicle is healthy.
+4. Tap **Finish Recording** even if pairing failed. Open the saved test or
+   use its share button to send one `.jsonl` file to your Mac. The five latest
+   recordings stay local. Swipe to delete. After a crash, reopen Developer
+   to look for a partial file. Use TestFlight feedback separately for crashes.
+
+Only share with someone you trust. Times, speed, faults and other readings
+can be sensitive. The recorder excludes identification replies, peripheral
+names and Bluetooth IDs. See the [privacy policy](CarDashboard/Resources/Privacy.md).
+
 ### Alerts
 
 In **Settings → Alerts**, allow local notifications and choose the alerts
@@ -198,6 +223,15 @@ Run prefers an already booted iPhone simulator. You can also pass a device
 UDID to select a specific simulator when several share the same name.
 
 ### Verification
+
+For offline diagnosis on a Mac, save the export under the ignored
+`captures/` directory, outside the synchronized Xcode folders. From the
+repository root run `./Scripts/replay.sh captures/<filename>.jsonl`.
+The tool compiles the app’s Swift decoders and feeds recorded responses
+to the reader in order. It never connects to Bluetooth. It prints coverage,
+first decoded values and failed or incomplete exchanges. It skips withheld
+identification data. It cannot reproduce iOS pairing or radio timing.
+Recreate failures with synthetic frames before adding regression tests.
 
 Run `fastlane check`, `fastlane build` or `fastlane test` from the repository
 root to invoke the same scripts. Check uses Xcode’s `swift-format` and

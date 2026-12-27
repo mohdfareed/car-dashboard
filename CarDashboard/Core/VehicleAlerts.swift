@@ -110,7 +110,10 @@ final class AlertNotifications: NSObject, UNUserNotificationCenterDelegate {
         [.banner, .sound]
     }
 
-    func post(_ alert: VehicleAlert, message: String) {
+    func post(
+        _ alert: VehicleAlert, message: String,
+        completion: @escaping @MainActor @Sendable (Bool) -> Void
+    ) {
         let content = UNMutableNotificationContent()
         content.title = alert.sign.name
         content.body = message
@@ -118,7 +121,7 @@ final class AlertNotifications: NSObject, UNUserNotificationCenterDelegate {
         let request = UNNotificationRequest(
             identifier: "vehicle.\(alert.rawValue)", content: content, trigger: nil)
         UNUserNotificationCenter.current().add(request) { error in
-            if error != nil { print("Vehicle notification could not be scheduled.") }
+            Task { @MainActor in completion(error == nil) }
         }
     }
 }

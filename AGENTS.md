@@ -41,6 +41,9 @@ Check the source and project settings before assuming a design is implemented.
 - Keep diagnostics read-only unless explicitly asked to change vehicle state.
   Use synthetic or anonymized test data. Keep raw captures, vehicle identifiers
   and location history out of Git.
+- For connection tests, keep identity replies out of the recorder before
+  writing to disk. Replay private exports from `captures/` with
+  `./Scripts/replay.sh`. Use synthetic fixtures for tests and attachments.
 
 ## Design
 

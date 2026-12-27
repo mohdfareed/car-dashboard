@@ -7,3 +7,7 @@
 # Xcode
 xcuserdata/
 /build/
+
+# Local connection test exports
+/captures/
+CX-*.jsonl

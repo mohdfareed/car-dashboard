@@ -13,7 +13,7 @@ final class SavedVehicle {
     var notifiedAlerts: [String]?
     private var tireData: Data?
 
-    var lastTires: TireSample? {
+    @MainActor var lastTires: TireSample? {
         get {
             guard let tireData,
                 var sample = try? JSONDecoder().decode(TireSample.self, from: tireData)

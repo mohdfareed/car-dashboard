@@ -1,0 +1,244 @@
+import Foundation
+import OSLog
+import UIKit
+
+/// A single, explicitly started field test can include several attempts and reconnects.
+@Observable
+final class SessionRecorder {
+    private let directory: URL
+    private let writes = DispatchQueue(label: "CarDashboard.recording", qos: .utility)
+    private let encoder = JSONEncoder()
+    @ObservationIgnored private var handle: FileHandle?
+    @ObservationIgnored private var timer: Task<Void, Never>?
+    @ObservationIgnored private var started = ContinuousClock.now
+    @ObservationIgnored private var byteCount = 0
+    @ObservationIgnored private var pending: (request: OBD.Request, ms: Int)?
+    @ObservationIgnored private var decoded = Set<Metric>()
+    private(set) var active: URL?
+    private(set) var files: [URL] = []
+    private(set) var report = IntegrationReport()
+    private(set) var problem: String?
+
+    init(directory: URL = URL.applicationSupportDirectory.appending(path: "Connection Tests")) {
+        self.directory = directory
+    }
+
+    func refresh() {
+        do {
+            guard FileManager.default.fileExists(atPath: directory.path) else { return }
+            files = try FileManager.default.contentsOfDirectory(
+                at: directory, includingPropertiesForKeys: nil
+            ).filter { $0.pathExtension == "jsonl" && $0 != active }
+                .sorted { $0.lastPathComponent > $1.lastPathComponent }
+        } catch { problem = "Couldn’t list saved tests." }
+    }
+
+    func start() {
+        guard active == nil else { return }
+        problem = nil
+        do {
+            var folder = directory
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            var flags = URLResourceValues()
+            flags.isExcludedFromBackup = true
+            try folder.setResourceValues(flags)
+            let date = Date.now.ISO8601Format(.init(includingFractionalSeconds: true))
+            let stamp = date.replacingOccurrences(of: ":", with: "-")
+            let url = folder.appending(path: "CX-\(stamp)-\(UUID().uuidString.prefix(6)).jsonl")
+            try Data().write(
+                to: url,
+                options: [.withoutOverwriting, .completeFileProtectionUntilFirstUserAuthentication])
+            handle = try FileHandle(forWritingTo: url)
+            active = url
+            started = .now
+            byteCount = 0
+            report = IntegrationReport()
+            decoded.removeAll()
+            let app = Bundle.main
+            let version =
+                app.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
+            let build = app.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?"
+            let device = UIDevice.current
+            log(
+                .start, "CarDashboard/1",
+                "\(version) (\(build)) · \(device.model) · iOS \(device.systemVersion) · \(date)"
+            )
+            refresh()
+            for old in files.dropFirst(4) { delete(old) }
+            timer = Task { [weak self] in
+                do { try await Task.sleep(for: .seconds(1800)) } catch { return }
+                self?.stop("Time limit reached")
+            }
+        } catch { problem = "Couldn’t start recording. Check available storage." }
+    }
+
+    func stop(_ reason: String = "Finished") {
+        guard let handle else { return }
+        timer?.cancel()
+        timer = nil
+        pending = nil
+        append(TraceEvent(kind: .end, name: reason))
+        self.handle = nil
+        writes.sync { try? handle.close() }
+        active = nil
+        refresh()
+    }
+
+    func delete(_ url: URL) {
+        guard files.contains(url), url != active else { return }
+        do {
+            try FileManager.default.removeItem(at: url)
+            files.removeAll { $0 == url }
+        } catch { problem = "Couldn’t delete this recording." }
+    }
+
+    private var milliseconds: Int {
+        let elapsed = started.duration(to: .now).components
+        return Int(elapsed.seconds * 1000 + elapsed.attoseconds / 1_000_000_000_000_000)
+    }
+
+    private func append(_ event: TraceEvent) {
+        guard let handle else { return }
+        var event = event
+        event.ms = milliseconds
+        guard var data = try? encoder.encode(event) else { return }
+        data.append(10)
+        if event.kind != .end {
+            if event.ms >= 1_800_000 { return stop("Time limit reached") }
+            // Reserve space for the final line even when JSON escaping expands a reply.
+            if byteCount + data.count + 256 > TraceEvent.maxBytes {
+                return stop("Size limit reached")
+            }
+        }
+        byteCount += data.count
+        if [.start, .check, .failure, .end].contains(event.kind) { report.apply(event) }
+        writes.async { [data, self] in
+            do { try handle.write(contentsOf: data) } catch {
+                Task { @MainActor in
+                    guard self.handle === handle else { return }
+                    self.problem = "Recording interrupted. Check available storage."
+                    self.stop("Write failed")
+                }
+            }
+        }
+    }
+
+    // Callers pass only fixed labels, numeric results and app-defined enum cases.
+    func log(_ kind: TraceEvent.Kind, _ name: String, _ detail: String? = nil) {
+        guard handle != nil else { return }
+        append(TraceEvent(kind: kind, name: name, detail: detail))
+    }
+
+    func check(_ key: IntegrationReport.Check, _ passed: Bool, _ detail: String) {
+        guard handle != nil, report.checks[key] != .init(passed: passed, detail: detail)
+        else { return }
+        append(TraceEvent(kind: .check, name: key.rawValue, detail: detail, passed: passed))
+    }
+
+    func sent(_ request: OBD.Request) {
+        guard handle != nil else { return }
+        pending = (request, milliseconds)
+        log(.request, request.text)
+    }
+
+    func received(_ reply: String, fragments: Int) {
+        guard let pending else { return }
+        self.pending = nil
+        let safe = pending.request.recordableReply(reply)
+        append(
+            TraceEvent(
+                kind: .response, name: pending.request.text,
+                detail: "\(reply.utf8.count) bytes · \(fragments) packets"
+                    + (safe == nil ? " · omitted" : ""),
+                reply: safe, elapsedMS: milliseconds - pending.ms))
+    }
+
+    func failed(_ issue: ConnectionIssue, bytes: Int = 0) {
+        guard handle != nil else { return }
+        let stage = pending.map { " (\($0.request.text))" } ?? ""
+        let message = "\(issue.localizedDescription)\(stage)"
+        append(
+            TraceEvent(
+                kind: .failure, name: message, detail: "\(bytes) bytes buffered",
+                elapsedMS: pending.map { milliseconds - $0.ms }))
+        pending = nil
+        Logger(subsystem: "CarDashboard", category: "Connection").error(
+            "Test failed: \(message, privacy: .public)")
+    }
+
+    func reading(_ metric: Metric, value: Double?, background: Bool, usingAirFlow: Bool) {
+        guard handle != nil else { return }
+        log(.decoded, metric.rawValue, value.map { String($0) } ?? "No reading")
+        if metric == .fuel || metric == .coolant {
+            check(
+                metric == .fuel ? .level : .coolant, value != nil,
+                value == nil ? "No valid reading" : "Received")
+        }
+        guard value != nil else { return }
+        if decoded.insert(metric).inserted { check(.readings, true, "\(decoded.count) measured") }
+        if metric == .fuelRate { check(.fuel, true, "Fuel rate") }
+        if metric == .airFlow && usingAirFlow { check(.fuel, true, "Estimated from airflow") }
+        if background { check(.background, true, "Received a reading") }
+    }
+}
+
+extension SessionRecorder {
+    func scanned(_ update: Diagnostics) {
+        guard active != nil else { return }
+        let total = CodeGroup.allCases.count
+        if update.codes.count != total {
+            check(.codes, false, "\(update.codes.count) of \(total) groups")
+        } else if let count = update.codeCount {
+            check(.codes, true, count == 1 ? "1 code" : "\(count) codes")
+        } else {
+            check(.codes, false, "Incomplete response")
+        }
+    }
+
+    func settings(_ alerts: AlertSettings, background: Bool, authorized: Bool) {
+        guard active != nil else { return }
+        log(.session, "Background connection", background ? "On" : "Off")
+        log(.alert, "Notifications", authorized ? "Authorized" : "Not authorized")
+        let fuel = alerts.fuelPercent.map { "\($0)%" } ?? "off"
+        let coolant = alerts.coolantCelsius.map { "\($0) °C" } ?? "off"
+        let pressure = alerts.pressureKPa.map { "\($0) kPa" } ?? "off"
+        log(
+            .alert, "Limits",
+            "Fuel \(fuel) · Engine \(alerts.checkEngine) · Coolant \(coolant) · Pressure \(pressure)"
+        )
+    }
+
+    func prepared(_ reader: OBDReader) {
+        guard active != nil else { return }
+        check(.setup, true, "Engine responded")
+        let metrics = Set(reader.parameters.map(\.metric))
+        if !metrics.contains(.fuel) { check(.level, false, "Not advertised") }
+        if !metrics.contains(.coolant) { check(.coolant, false, "Not advertised") }
+        if metrics.isDisjoint(with: [.fuelRate, .airFlow]) {
+            check(.fuel, false, "Not advertised")
+        }
+        if !reader.supported.contains(0x01) { check(.engineLight, false, "Not advertised") }
+        log(.session, "Engine", String(format: "%03X", reader.ecu))
+        log(
+            .session, "Supported PIDs",
+            reader.supported.sorted().map {
+                String(format: "%02X", $0)
+            }.joined(separator: " "))
+    }
+
+    func identification(_ info: VehicleIdentity, profile: Vehicle) {
+        guard active != nil else { return }
+        let status: String
+        if let vin = info.vin {
+            status =
+                vin.vehicle == profile ? "Matched \(profile.name)" : "VIN read · \(profile.name)"
+        } else {
+            status = "No valid VIN · \(profile.name)"
+        }
+        check(.identification, info.vin != nil, status)
+        log(
+            .session, "Identification",
+            "Computer name \(info.computer != nil) · \(info.calibrations.count) calibrations · \(info.verificationNumbers.count) checks"
+        )
+    }
+}

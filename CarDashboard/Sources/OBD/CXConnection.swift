@@ -26,13 +26,26 @@ final class CXConnection: NSObject, CBCentralManagerDelegate, CBPeripheralDelega
     private(set) var devices: [Device] = []
     private(set) var scanning = false
     private var preferred: UUID?
+    @ObservationIgnored weak var recorder: SessionRecorder?
     var onConnecting: (() -> Void)?
     var onReady: ((UUID) -> Void)?
     var onFailure: ((ConnectionIssue) -> Void)?
 
+    // Scanning may already be in progress when the user starts a recording.
+    func recordStatus() {
+        guard let central else { return }
+        recorder?.log(.bluetooth, "Radio state", String(central.state.rawValue))
+        if central.isScanning {
+            recorder?.log(.bluetooth, "Scanning", "\(devices.count) matching adapters")
+        } else if let selected {
+            recorder?.log(.bluetooth, "Adapter state", String(selected.state.rawValue))
+        }
+    }
+
     func scan(preferred: UUID?) {
         close()
         self.preferred = preferred
+        recorder?.log(.bluetooth, preferred == nil ? "Search for CX" : "Reconnect saved CX")
         #if targetEnvironment(simulator)
             fail(.unavailable)
         #else
@@ -55,6 +68,7 @@ final class CXConnection: NSObject, CBCentralManagerDelegate, CBPeripheralDelega
     func connect(_ device: Device) {
         guard let peripheral = peripherals[device.id], let central else { return }
         stopScanning()
+        recorder?.log(.bluetooth, "Connecting")
         selected = peripheral
         onConnecting?()
         setDeadline(.seconds(40), issue: .pairing)
@@ -79,7 +93,11 @@ final class CXConnection: NSObject, CBCentralManagerDelegate, CBPeripheralDelega
         pending = nil
     }
 
-    private func fail(_ issue: ConnectionIssue) {
+    private func fail(_ issue: ConnectionIssue, error: Error? = nil) {
+        if let error = error as NSError? {
+            recorder?.log(.bluetooth, "Core Bluetooth error", "Code \(error.code)")
+        }
+        recorder?.failed(issue, bytes: pending == nil ? 0 : buffer.count)
         close()
         onFailure?(issue)
     }
@@ -89,6 +107,7 @@ final class CXConnection: NSObject, CBCentralManagerDelegate, CBPeripheralDelega
         deadline = Task { [weak self] in
             try? await Task.sleep(for: duration)
             guard !Task.isCancelled, let self else { return }
+            self.recorder?.log(.bluetooth, "Deadline expired")
             self.fail(issue)
         }
     }
@@ -106,6 +125,7 @@ final class CXConnection: NSObject, CBCentralManagerDelegate, CBPeripheralDelega
             buffer = ReplyBuffer()
             setDeadline(request.timeout, issue: .timeout)
             nextCommand = .now + .milliseconds(100)
+            recorder?.sent(request)
             selected.writeValue(bytes, for: output, type: .withResponse)
         }
     }
@@ -116,10 +136,12 @@ final class CXConnection: NSObject, CBCentralManagerDelegate, CBPeripheralDelega
         else { return }
         // Wait for poweredOn before using the restored peripheral.
         selected = restored.first { $0.identifier == preferred }
+        recorder?.log(.bluetooth, selected == nil ? "No match on restore" : "Restored saved CX")
     }
 
     func centralManagerDidUpdateState(_ central: CBCentralManager) {
         guard central === self.central else { return }
+        recorder?.log(.bluetooth, "Radio state", String(central.state.rawValue))
         switch central.state {
         case .poweredOn:
             guard scanning else { return }
@@ -132,11 +154,13 @@ final class CXConnection: NSObject, CBCentralManagerDelegate, CBPeripheralDelega
             if let preferred,
                 let known = central.retrievePeripherals(withIdentifiers: [preferred]).first
             {
+                recorder?.log(.bluetooth, "Waiting for known adapter")
                 selected = known
                 central.connect(known)
                 return
             }
             // Only first pairing uses an unfiltered, foreground name search.
+            recorder?.log(.bluetooth, "Scanning")
             central.scanForPeripherals(withServices: preferred == nil ? nil : [Self.service])
         case .unauthorized: fail(.unauthorized)
         case .poweredOff: fail(.poweredOff)
@@ -158,6 +182,7 @@ final class CXConnection: NSObject, CBCentralManagerDelegate, CBPeripheralDelega
             name.localizedCaseInsensitiveContains("OBDLink CX"),
             peripherals[peripheral.identifier] == nil
         else { return }
+        recorder?.log(.bluetooth, "Discovered CX", "RSSI \(rssi.intValue)")
         peripherals[peripheral.identifier] = peripheral
         let device = Device(id: peripheral.identifier, name: name)
         if preferred == device.id {
@@ -177,6 +202,7 @@ final class CXConnection: NSObject, CBCentralManagerDelegate, CBPeripheralDelega
         stopScanning()
         onConnecting?()
         setDeadline(.seconds(40), issue: .pairing)
+        recorder?.log(.bluetooth, "Connected, discovering service")
         peripheral.delegate = self
         peripheral.discoverServices([Self.service])
     }
@@ -184,20 +210,21 @@ final class CXConnection: NSObject, CBCentralManagerDelegate, CBPeripheralDelega
     func centralManager(
         _ central: CBCentralManager, didFailToConnect peripheral: CBPeripheral, error: Error?
     ) {
-        if central === self.central, peripheral === selected { fail(.pairing) }
+        if central === self.central, peripheral === selected { fail(.pairing, error: error) }
     }
 
     func centralManager(
         _ central: CBCentralManager, didDisconnectPeripheral peripheral: CBPeripheral, error: Error?
     ) {
-        if central === self.central, peripheral === selected { fail(.interrupted) }
+        if central === self.central, peripheral === selected { fail(.interrupted, error: error) }
     }
 
     func peripheral(_ peripheral: CBPeripheral, didDiscoverServices error: Error?) {
         guard peripheral === selected else { return }
         guard error == nil,
             let service = peripheral.services?.first(where: { $0.uuid == Self.service })
-        else { return fail(.missingService) }
+        else { return fail(.missingService, error: error) }
+        recorder?.log(.bluetooth, "Service found")
         peripheral.discoverCharacteristics([Self.notify, Self.write], for: service)
     }
 
@@ -212,7 +239,8 @@ final class CXConnection: NSObject, CBCentralManagerDelegate, CBPeripheralDelega
             let output = characteristics.first(where: {
                 $0.uuid == Self.write && $0.properties.contains(.write)
             })
-        else { return fail(.missingService) }
+        else { return fail(.missingService, error: error) }
+        recorder?.log(.bluetooth, "Characteristics found, waiting for notifications")
         self.output = output
         if input.isNotifying {
             // A restored connection can already have its notification subscription.
@@ -227,12 +255,13 @@ final class CXConnection: NSObject, CBCentralManagerDelegate, CBPeripheralDelega
         error: Error?
     ) {
         guard peripheral === selected, characteristic.uuid == Self.notify else { return }
-        guard error == nil, characteristic.isNotifying else { return fail(.pairing) }
+        guard error == nil, characteristic.isNotifying else { return fail(.pairing, error: error) }
         ready(peripheral)
     }
 
     private func ready(_ peripheral: CBPeripheral) {
         deadline?.cancel()
+        recorder?.check(.bluetooth, true, "CX ready")
         onReady?(peripheral.identifier)
     }
 
@@ -240,7 +269,7 @@ final class CXConnection: NSObject, CBCentralManagerDelegate, CBPeripheralDelega
         _ peripheral: CBPeripheral, didWriteValueFor characteristic: CBCharacteristic, error: Error?
     ) {
         guard peripheral === selected, characteristic === output, pending != nil else { return }
-        guard error == nil else { return fail(.adapter) }
+        guard error == nil else { return fail(.adapter, error: error) }
         if let reply = buffer.acknowledge() { finish(reply) }
     }
 
@@ -251,7 +280,9 @@ final class CXConnection: NSObject, CBCentralManagerDelegate, CBPeripheralDelega
         guard peripheral === selected, characteristic.uuid == Self.notify, pending != nil else {
             return
         }
-        guard error == nil, let data = characteristic.value else { return fail(.interrupted) }
+        guard error == nil, let data = characteristic.value else {
+            return fail(.interrupted, error: error)
+        }
         do {
             if let reply = try buffer.append(data) { finish(reply) }
         } catch {
@@ -261,6 +292,7 @@ final class CXConnection: NSObject, CBCentralManagerDelegate, CBPeripheralDelega
 
     private func finish(_ reply: String) {
         deadline?.cancel()
+        recorder?.received(reply, fragments: buffer.fragments)
         let continuation = pending
         pending = nil
         continuation?.resume(returning: reply)
@@ -271,6 +303,8 @@ final class CXConnection: NSObject, CBCentralManagerDelegate, CBPeripheralDelega
 struct ReplyBuffer {
     private var data = Data()
     private var acknowledged = false
+    private(set) var fragments = 0
+    var count: Int { data.count }
 
     mutating func acknowledge() -> String? {
         acknowledged = true
@@ -278,6 +312,7 @@ struct ReplyBuffer {
     }
 
     mutating func append(_ fragment: Data) throws -> String? {
+        fragments += 1
         data.append(fragment)
         guard data.count <= 8192 else { throw ConnectionIssue.adapter }
         return reply

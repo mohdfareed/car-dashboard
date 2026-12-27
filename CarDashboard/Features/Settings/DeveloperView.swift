@@ -1,0 +1,159 @@
+import SwiftUI
+
+struct DeveloperView: View {
+    @Environment(VehicleSession.self) private var session
+
+    var body: some View {
+        let recorder = session.recorder
+        List {
+            Section {
+                if recorder.active != nil {
+                    Button("Finish Recording", systemImage: "stop.circle.fill") { recorder.stop() }
+                    NavigationLink {
+                        ConnectionView()
+                    } label: {
+                        LabeledContent("Vehicle", value: session.connectionTitle)
+                    }
+                    if session.vehicle == .camry && session.state == .live {
+                        NavigationLink {
+                            ReadingDetail(metric: .tirePressure)
+                        } label: {
+                            Label("Tire Pressure", systemImage: "tirepressure")
+                        }
+                    }
+                } else {
+                    Button("Record Test", systemImage: "record.circle") { session.startRecording() }
+                        .disabled(session.source == .simulation)
+                }
+                if let problem = recorder.problem {
+                    Label(problem, systemImage: "exclamationmark.triangle")
+                }
+            } header: {
+                Text("Connection test")
+            } footer: {
+                if session.source == .simulation {
+                    Text("End Simulation to record a real adapter test.")
+                } else if recorder.active != nil && session.state == .live {
+                    Text(
+                        "Stay parked. Confirm the profile in Vehicle. If needed, retry a tire scan in Tire Pressure. To check background readings, enable Connect in Background in Vehicle, then lock the phone briefly."
+                    )
+                } else if recorder.active != nil {
+                    Text(
+                        "Stay parked. Use Vehicle to connect. Keep recording through retries, then finish even if the connection failed."
+                    )
+                } else {
+                    Text(
+                        "Start before pairing. Records up to 30 minutes or 6 MB of connection events, diagnostic replies, readings and faults. VINs and Bluetooth IDs are excluded. Nothing is sent automatically."
+                    )
+                }
+            }
+            if recorder.active != nil { CoverageSection(report: recorder.report) }
+            if !recorder.files.isEmpty {
+                Section {
+                    ForEach(recorder.files, id: \.self) { url in
+                        HStack {
+                            NavigationLink {
+                                RecordingDetail(url: url)
+                            } label: {
+                                let created = try? url.resourceValues(forKeys: [.creationDateKey])
+                                    .creationDate
+                                Text(
+                                    created?.formatted(date: .abbreviated, time: .standard)
+                                        ?? url.lastPathComponent)
+                            }
+                            ShareLink(item: url) {
+                                Label("Share Recording", systemImage: "square.and.arrow.up")
+                            }
+                            .buttonStyle(.borderless)
+                            .labelStyle(.iconOnly)
+                        }
+                    }
+                    .onDelete { offsets in
+                        let files = recorder.files
+                        for index in offsets { recorder.delete(files[index]) }
+                    }
+                } header: {
+                    Text("Saved tests")
+                } footer: {
+                    Text(
+                        "The five most recent tests stay on this iPhone. Swipe to delete. Share only with someone you trust."
+                    )
+                }
+            }
+        }
+        .navigationTitle("Developer")
+        .navigationBarTitleDisplayMode(.inline)
+        .onAppear { recorder.refresh() }
+    }
+}
+
+private struct RecordingDetail: View {
+    let url: URL
+    @State private var report: IntegrationReport?
+    @State private var failed = false
+
+    var body: some View {
+        List {
+            if let report {
+                Section {
+                    Text(report.device)
+                    Text(report.end ?? "Interrupted · partial recording").foregroundStyle(
+                        .secondary)
+                }
+                CoverageSection(report: report)
+            } else if failed {
+                Text("Couldn’t read the report. The file may still contain useful events.")
+            } else {
+                ProgressView()
+            }
+            ShareLink(item: url) { Label("Share Recording", systemImage: "square.and.arrow.up") }
+        }
+        .navigationTitle("Connection Test")
+        .navigationBarTitleDisplayMode(.inline)
+        .task {
+            do {
+                report = try await Task.detached(priority: .userInitiated) { [url] in
+                    try IntegrationReport.load(url)
+                }.value
+            } catch { failed = true }
+        }
+    }
+}
+
+private struct CoverageSection: View {
+    let report: IntegrationReport
+
+    var body: some View {
+        Section {
+            ForEach(IntegrationReport.Check.allCases, id: \.self) { check in
+                let result = report.checks[check]
+                LabeledContent {
+                    Text(result?.detail ?? "Not tested")
+                } label: {
+                    Label {
+                        Text(check.rawValue)
+                    } icon: {
+                        if let result {
+                            Image(
+                                systemName: result.passed
+                                    ? "checkmark.circle.fill" : "exclamationmark.triangle.fill"
+                            )
+                            .foregroundStyle(result.passed ? Color.green : .orange)
+                        } else {
+                            Image(systemName: "minus.circle").foregroundStyle(.secondary)
+                        }
+                    }
+                }
+            }
+        } header: {
+            Text("Integration report")
+        } footer: {
+            Text(
+                "Shows what the app could read during this test. A checkmark does not indicate vehicle health."
+            )
+        }
+        if let failure = report.lastFailure {
+            Section("Last connection issue") { Text(failure) }
+        }
+    }
+}

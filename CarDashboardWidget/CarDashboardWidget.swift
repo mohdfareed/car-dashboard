@@ -19,7 +19,8 @@ private struct Provider: TimelineProvider {
     func placeholder(in context: Context) -> Entry { .example }
 
     func getSnapshot(in context: Context, completion: @escaping (Entry) -> Void) {
-        completion(context.isPreview ? .example : Entry(snapshot: .forWidget(), appearance: .load()))
+        completion(
+            context.isPreview ? .example : Entry(snapshot: .forWidget(), appearance: .load()))
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<Entry>) -> Void) {

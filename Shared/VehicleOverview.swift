@@ -93,7 +93,8 @@ struct VehicleOverview: View {
         }
     }
 
-    private func headline(_ title: LocalizedStringKey, _ value: String, _ unit: String) -> some View {
+    private func headline(_ title: LocalizedStringKey, _ value: String, _ unit: String) -> some View
+    {
         VStack(alignment: .leading, spacing: 0) {
             Text(title).font(.subheadline).foregroundStyle(.secondary)
             HStack(alignment: .firstTextBaseline, spacing: 5) {
@@ -104,7 +105,8 @@ struct VehicleOverview: View {
     }
 
     private func tripSummary(_ snapshot: VehicleSnapshot) -> String {
-        let distance = snapshot.range == nil && snapshot.fuelPercent == nil
+        let distance =
+            snapshot.range == nil && snapshot.fuelPercent == nil
             ? nil : snapshot.distance.map { "\($0) \(snapshot.distanceUnit)" }
         return [distance, snapshot.tripCost].compactMap { $0 }.joined(separator: " · ")
     }

@@ -10,6 +10,10 @@ Optional alerts are local notifications. A notification may show a reading on th
 
 Trying Simulation creates a separate, labeled widget preview. It expires after five minutes and never replaces your saved vehicle summary or driving history.
 
+Settings → Developer → Record Test starts a time-limited local recording. It includes the app build, device type and system version, timestamps, Bluetooth connection events, adapter commands, selected diagnostic responses, speeds, fault codes, readings, alert settings and notification decisions. It excludes VINs, vehicle identification replies, Bluetooth identifiers, device names and location. Recording stops after 30 minutes or 6 MB, or on entering Simulation.
+
+The five most recent recordings are kept on this device and excluded from backups. Swipe to delete them in Developer. Share exports only with people you trust. Deleting a vehicle or adapter does not delete separate test recordings.
+
 In Settings → Vehicle → Vehicle Information, choose Forget Vehicle to delete a car’s history and wheel assignments. Choose Forget Adapter to remove the saved connection and widget summary. Delete the app to remove its settings. Revoke Bluetooth access in Settings under Privacy & Security → Bluetooth.
 
-Car Dashboard sends nothing to the developer and includes no advertising, tracking or analytics. You can share a diagnostic report from Trouble Codes with a recipient you choose. The report excludes the VIN and engine computer IDs. Shared copies are outside the app’s control. Apple may process diagnostics separately according to your device settings.
+Car Dashboard sends nothing automatically to the developer and includes no advertising, tracking or analytics. You can share a connection test from Developer or a diagnostic report from Trouble Codes with a recipient you choose. Shared copies are outside the app’s control. Apple may process diagnostics separately according to your device settings.

@@ -1,5 +1,10 @@
 import Foundation
 
+enum Source: String {
+    case simulation = "Simulation"
+    case obd = "OBD-II"
+}
+
 enum Vehicle: String, CaseIterable, Codable {
     case generic, camry
     var name: String { self == .camry ? "Toyota Camry" : "My Car" }
