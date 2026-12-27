@@ -7,7 +7,12 @@
     <key>ITSAppUsesNonExemptEncryption</key>
     <false />
     <key>NSBluetoothAlwaysUsageDescription</key>
-    <string>Connect to your diagnostics device to read live gauges and trouble codes from your car.</string>
+    <string
+    >Connect to your diagnostics device for live gauges and diagnostics, and calibrating in the background using trips data.</string>
+    <key>UIBackgroundModes</key>
+    <array>
+        <string>bluetooth-central</string>
+    </array>
     <key>UILaunchScreen</key>
     <dict>
         <key>UIColorName</key>

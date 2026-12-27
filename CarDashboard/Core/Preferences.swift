@@ -78,7 +78,14 @@ struct Preferences: Codable {
     var temperatureOverride: TemperatureUnit?
     var distanceOverride: DistanceUnit?
     var keepAwake = false
+    private var backgroundConnection: Bool?
     var drive = Drive.city
+
+    // Existing preferences predate this choice.
+    var connectInBackground: Bool {
+        get { backgroundConnection ?? true }
+        set { backgroundConnection = newValue }
+    }
 
     func displayUnits(for locale: Locale = .current) -> DisplayUnits {
         var resolved: DisplayUnits

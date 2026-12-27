@@ -3,26 +3,10 @@ import SwiftUI
 struct ContentView: View {
     @Environment(\.scenePhase) private var phase
     @Environment(\.locale) private var locale
-    @State private var session: VehicleSession
+    @Environment(VehicleSession.self) private var session
     @State private var tab = Page.dashboard
 
     private enum Page { case dashboard, diagnostics, settings }
-
-    init() {
-        #if DEBUG
-            if ProcessInfo.processInfo.arguments.contains("-UITesting") {
-                let suite = "CarDashboard.UITests"
-                let defaults = UserDefaults(suiteName: suite)!
-                defaults.removePersistentDomain(forName: suite)
-                _session = State(
-                    initialValue: VehicleSession(defaults: defaults, source: .simulation))
-                return
-            }
-        #endif
-        _session = State(
-            initialValue: VehicleSession(
-                snapshotURL: VehicleSnapshot.file, historyStore: VehicleHistory.localStore))
-    }
 
     var body: some View {
         TabView(selection: $tab) {
@@ -37,13 +21,8 @@ struct ContentView: View {
                 SettingsView()
             }
         }
-        .environment(session)
         .preferredColorScheme(session.preferences.appearance.scheme)
         .onChange(of: locale) { session.refreshUnits(for: locale) }
-        .onChange(of: phase, initial: true) {
-            if phase == .active { session.activate() }
-            if phase == .background { session.suspend() }
-        }
         .onChange(of: keepsDisplayOn, initial: true) {
             UIApplication.shared.isIdleTimerDisabled = keepsDisplayOn
         }
@@ -98,5 +77,9 @@ extension DialColor {
 }
 
 #Preview {
+    let session = VehicleSession(source: .simulation)
     ContentView()
+        .environment(session)
+        .onAppear { session.activate() }
+        .onDisappear { session.stop() }
 }

@@ -128,6 +128,8 @@ struct PollSchedule {
     private var foregroundIndex = 0
     private var backgroundIndex = 0
     private var step = 0
+    private var tripIndex = 0
+    private var nextFuelLevel = Date.distantPast
 
     init(_ parameters: [OBD.Parameter]) {
         self.parameters = parameters
@@ -137,6 +139,21 @@ struct PollSchedule {
         flow =
             parameters.first { $0.metric == .fuelRate }
             ?? parameters.first { $0.metric == .airFlow }
+    }
+
+    // Offscreen there are no gauges to render. Keep just the trip inputs and engine status.
+    mutating func nextForTrip(usesAirFlow: Bool, at now: Date = .now) -> OBD.Parameter? {
+        if tripIndex > 0, now >= nextFuelLevel,
+            let level = parameters.first(where: { $0.metric == .fuel })
+        {
+            nextFuelLevel = now.addingTimeInterval(15)
+            return level
+        }
+        var inputs = fast
+        if let flow, flow.metric == .fuelRate || usesAirFlow { inputs.append(flow) }
+        guard !inputs.isEmpty else { return nil }
+        defer { tripIndex += 1 }
+        return inputs[tripIndex % inputs.count]
     }
 
     mutating func next(widgets: [Metric], detail: Metric?) -> OBD.Parameter? {

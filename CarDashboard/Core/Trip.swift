@@ -53,7 +53,7 @@ struct Trip {
 struct RangeEstimate {
     enum Basis: String {
         case rated = "EPA estimate"
-        case learning = "EPA and driving data"
+        case learning = "EPA rating and your driving"
         case driving = "Driving average"
     }
 
@@ -110,13 +110,6 @@ struct RangeEstimate {
 }
 
 extension VehicleSession {
-    func calculationCaption(_ metric: Metric) -> String {
-        if metric == .tripDistance { return "This trip" }
-        if metric == .fuelRemaining { return "From tank level" }
-        if metric == .estimatedRange { return rangeBasis.rawValue }
-        return usesAirFlow ? "Airflow estimate" : "This trip"
-    }
-
     func calculationDescription(_ metric: Metric) -> String {
         let method =
             usesAirFlow

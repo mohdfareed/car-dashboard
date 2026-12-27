@@ -1,8 +1,12 @@
 Car Dashboard connects by Bluetooth to the diagnostic adapter you select. It reads measurements, fault codes, available freeze frames and vehicle identification information. It does not record location.
 
+Connect in Background is on by default for your saved adapter. The app can reconnect, identify the vehicle and collect trip readings while you use other apps or lock your phone. Turn it off in Settings → Vehicle to disconnect when you leave the app.
+
 The app checks the vehicle identification number (VIN) on your device. The full VIN and engine computer IDs stay in memory during the connection. To recognize a returning car, the app saves a fingerprint of its verified VIN and the last four characters. It saves the profile, wheel assignments and combined distance and fuel totals for that car. Simulation uses sample data and never updates saved vehicles.
 
 A dated summary for Home Screen widgets can include the profile name, fuel level, range, trip distance, economy, voltage, check engine status and recent tire readings. The app also stores your adapter’s Bluetooth identifier, fallback profile, fuel price, dashboard layout and preferences. App data may be included in your device backups.
+
+Trying Simulation creates a separate, labeled widget preview. It expires after five minutes and never replaces your saved vehicle summary or driving history.
 
 In Settings → Vehicle → Vehicle Information, choose Forget Vehicle to delete a car’s history and wheel assignments. Choose Forget Adapter to remove the saved connection and widget summary. Delete the app to remove its settings. Revoke Bluetooth access in Settings under Privacy & Security → Bluetooth.
 

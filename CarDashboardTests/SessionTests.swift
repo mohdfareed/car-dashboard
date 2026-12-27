@@ -54,12 +54,15 @@ struct SessionTests {
         session.preferences.units = .us
         session.preferences.temperatureOverride = .celsius
         session.preferences.distanceOverride = .kilometers
+        #expect(session.preferences.connectInBackground)
+        session.preferences.connectInBackground = false
         let restored = Preferences.load(from: defaults)
         #expect(restored.widgets == [.gauge(.speed), .gauge(.load), .gauge(.rpm)])
         #expect(restored.appearance == .dark)
         #expect(restored.units == .us)
         #expect(restored.temperatureOverride == .celsius)
         #expect(restored.distanceOverride == .kilometers)
+        #expect(!restored.connectInBackground)
         #expect(restored.displayUnits() == session.units)
     }
 
@@ -114,6 +117,26 @@ struct SessionTests {
         session.suspend()
         #expect(!session.retryScheduled)
     }
+
+    #if targetEnvironment(simulator)
+        @Test func repeatedLinkLossWhileParkedOnlyRequestsOneReconnect() throws {
+            let suite = UUID().uuidString
+            let defaults = try #require(UserDefaults(suiteName: suite))
+            defaults.set(UUID().uuidString, forKey: "adapter")
+            let session = VehicleSession(defaults: defaults)
+            defer {
+                session.stop()
+                defaults.removePersistentDomain(forName: suite)
+            }
+            session.suspend()
+            // Simulator reports unavailable immediately when a connection is requested.
+            session.adapter.onFailure?(.interrupted)
+            #expect(session.issue == .unavailable)
+            session.adapter.onFailure?(.interrupted)
+            #expect(session.issue == .interrupted)
+            #expect(!session.retryScheduled)
+        }
+    #endif
 
     @Test func sampleHistoryIsBounded() {
         let reading = Reading()
@@ -180,21 +203,23 @@ extension SessionTests {
         session.suspend()
         #expect(session.source == .obd)
         #expect(VehicleSnapshot.load(from: url) == nil)
-        #if targetEnvironment(simulator)
-            let preview = try #require(VehicleSnapshot.forWidget(from: url))
-            #expect(preview.name == "Simulation")
-            #expect(preview.fuelPercent == fuel)
-            #expect(preview.checkEngine == true)
-            #expect(preview.tires?.wheels?.count == 4)
-        #else
-            #expect(VehicleSnapshot.forWidget(from: url) == nil)
-        #endif
+        let entries = VehicleSnapshot.widgetTimeline(from: url)
+        let preview = try #require(entries.first?.snapshot)
+        #expect(preview.name == "Simulation")
+        #expect(preview.fuelPercent == fuel)
+        #expect(preview.checkEngine == true)
+        #expect(preview.tires?.wheels?.count == 4)
+        #expect(entries.count == 2)
+        #expect(entries.last?.date == preview.date.addingTimeInterval(300))
+        #expect(entries.last?.snapshot == nil)
+        session.activate()
+        #expect(VehicleSnapshot.forWidget(from: url) == nil)
         session.select(.simulation)
         session.select(.obd)
         #expect(VehicleSnapshot.forWidget(from: url) == nil)
     }
 
-    @Test func homeScreenPrefersRealDataAndForgetsItWithAdapter() async throws {
+    @Test func simulationTemporarilyOverlaysTheRealSummaryWithoutReplacingIt() async throws {
         let suite = UUID().uuidString
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -233,7 +258,14 @@ extension SessionTests {
         session.select(.simulation)
         session.suspend()
         #expect(VehicleSnapshot.load(from: url) == snapshot)
-        #expect(VehicleSnapshot.forWidget(from: url) == snapshot)
+        let entries = VehicleSnapshot.widgetTimeline(from: url)
+        let preview = try #require(entries.first?.snapshot)
+        #expect(preview.name == "Simulation")
+        #expect(entries.last?.snapshot == snapshot)
+        let later = preview.date.addingTimeInterval(300)
+        let restored = VehicleSnapshot.widgetTimeline(from: url, at: later)
+        #expect(restored.count == 1)
+        #expect(restored.first?.snapshot == snapshot)
         session.forgetAdapter()
         #expect(VehicleSnapshot.forWidget(from: url) == nil)
     }

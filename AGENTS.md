@@ -32,8 +32,10 @@ Check the source and project settings before assuming a design is implemented.
 - Scope Toyota requests to the Camry profile. Keep the OBDb data attribution
   in About and the README. Never infer wheel positions from sensor numbers.
 - Call in-app readings dashboard tiles and WidgetKit views Home Screen
-  widgets. Share only the latest real summary on iPhone. Keep the Simulator's
-  labeled preview separate in `Shared/VehicleSnapshot.swift`.
+  widgets. Keep the temporary, labeled simulation preview separate from
+  the last real summary in `Shared/VehicleSnapshot.swift`.
+- Only reconnect to a saved CX in the background. Keep trip polling limited
+  and stop sending commands when parked. Reconnecting can wake the adapter.
 - Keep diagnostics read-only unless explicitly asked to change vehicle state.
   Use synthetic or anonymized test data. Keep raw captures, vehicle identifiers
   and location history out of Git.

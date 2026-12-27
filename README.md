@@ -10,16 +10,17 @@ Open the app to connect to an **OBDLink CX**. Tap **Try Simulation** for
 sample data, including in the simulator. Tap the vehicle name to choose
 City, Highway or Idle, simulate a check engine light, or end simulation.
 Switching between drives keeps the simulated trip and tank level.
-Returning from the background always starts in adapter mode.
+Leaving the app ends simulation and returns to adapter mode.
 
 **Dashboard tiles** show readings inside the app. Use **Edit Dashboard**
 to choose and arrange them.
 
 **Vehicle Overview** and **Tire Pressure** are large Home Screen widgets.
 Stack them to see the last vehicle summary and the most recent tire readings.
-Each shows its own age. On iPhone, only real readings appear.
-In the iOS Simulator, tap **Try Simulation** and go Home to see a separate
-preview labeled **Simulation**. Choose **End Simulation** to clear the preview.
+Each shows its own age. To preview both widgets, tap **Try Simulation**
+and go Home. The separate **Simulation** preview expires after five minutes
+or when you return to the app or get a live reading. The widgets return
+to your last real summary or **No car connected**. iOS schedules refreshes.
 
 ### Connecting to a 2010 Toyota Camry 3.5L V6
 
@@ -39,11 +40,21 @@ app uses the fallback profile and keeps learning within the connection.
 **Forget Vehicle** removes a saved car. **Forget Adapter** clears the saved
 Bluetooth connection and Home Screen summary.
 
-The app reconnects on opening and retries once after a lost engine response.
-If the ignition was off, turn it on and choose **Retry Connection** in Vehicle.
-Send the app to the background when parked to stop polling and disconnect.
-The [CX sleep timer](https://www.scantool.net/scantool/downloads/678/obdlink_frpm_e.pdf#page=68)
-depends on inactivity.
+**Settings → Vehicle → Connect in Background** is on by default for the saved
+CX. You can switch apps or lock your phone during a trip. Background reads
+cover engine speed, road speed, fuel use and fuel level where supported.
+**Keep Screen On** only affects the visible dashboard.
+
+After a Bluetooth dropout, the app asks iOS to wait for the saved adapter.
+The [CX can wake on connection](https://www.scantool.net/scantool/downloads/678/obdlink_frpm_e.pdf#page=68),
+so the app avoids repeated attempts while parked. Background polling stops
+after repeated missed replies or 30 seconds without signs of engine or
+vehicle movement. An idle Bluetooth link can remain until you leave range.
+To disconnect when leaving the app, turn off **Connect in Background**.
+
+iOS can delay or suspend background work. Gaps in readings are skipped.
+After force-quitting, open the app again. If the CX connected before ignition,
+turn on the ignition and choose **Retry Connection** in Vehicle if needed.
 
 Use the car’s instruments for driving. In **Diagnostics → Trouble Codes**, tap
 **Read Codes** to request a standard freeze frame for a stored fault.

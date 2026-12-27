@@ -12,6 +12,7 @@ final class CXConnection: NSObject, CBCentralManagerDelegate, CBPeripheralDelega
     private static let service = CBUUID(string: "FFF0")
     private static let notify = CBUUID(string: "FFF1")
     private static let write = CBUUID(string: "FFF2")
+    private static let restorationID = "CarDashboard.CX"
 
     private var central: CBCentralManager?
     private var peripherals: [UUID: CBPeripheral] = [:]
@@ -38,13 +39,16 @@ final class CXConnection: NSObject, CBCentralManagerDelegate, CBPeripheralDelega
             scanning = true
             central = CBCentralManager(
                 delegate: self, queue: .main,
-                options: [CBCentralManagerOptionShowPowerAlertKey: false])
+                options: [
+                    CBCentralManagerOptionShowPowerAlertKey: false,
+                    CBCentralManagerOptionRestoreIdentifierKey: Self.restorationID,
+                ])
         #endif
     }
 
     private func stopScanning() {
         scanning = false
-        central?.stopScan()
+        if let central, central.isScanning { central.stopScan() }
         if selected == nil { deadline?.cancel() }
     }
 
@@ -61,7 +65,9 @@ final class CXConnection: NSObject, CBCentralManagerDelegate, CBPeripheralDelega
         deadline?.cancel()
         stopScanning()
         selected?.delegate = nil
-        if let selected { central?.cancelPeripheralConnection(selected) }
+        if let central, central.state == .poweredOn, let selected, selected.state != .disconnected {
+            central.cancelPeripheralConnection(selected)
+        }
         central?.delegate = nil
         central = nil
         selected = nil
@@ -104,11 +110,24 @@ final class CXConnection: NSObject, CBCentralManagerDelegate, CBPeripheralDelega
         }
     }
 
+    func centralManager(_ central: CBCentralManager, willRestoreState dict: [String: Any]) {
+        guard central === self.central, let preferred,
+            let restored = dict[CBCentralManagerRestoredStatePeripheralsKey] as? [CBPeripheral]
+        else { return }
+        // Wait for poweredOn before using the restored peripheral.
+        selected = restored.first { $0.identifier == preferred }
+    }
+
     func centralManagerDidUpdateState(_ central: CBCentralManager) {
         guard central === self.central else { return }
         switch central.state {
         case .poweredOn:
             guard scanning else { return }
+            if let selected {
+                if selected.state == .connected { prepare(selected) }
+                if selected.state == .disconnected { central.connect(selected) }
+                return
+            }
             // A pending Core Bluetooth connection waits for the saved CX to return.
             if let preferred,
                 let known = central.retrievePeripherals(withIdentifiers: [preferred]).first
@@ -117,8 +136,8 @@ final class CXConnection: NSObject, CBCentralManagerDelegate, CBPeripheralDelega
                 central.connect(known)
                 return
             }
-            // Scan by advertised name because the serial service isn't always advertised.
-            central.scanForPeripherals(withServices: nil)
+            // Only first pairing uses an unfiltered, foreground name search.
+            central.scanForPeripherals(withServices: preferred == nil ? nil : [Self.service])
         case .unauthorized: fail(.unauthorized)
         case .poweredOff: fail(.poweredOff)
         case .unsupported: fail(.unavailable)
@@ -150,6 +169,11 @@ final class CXConnection: NSObject, CBCentralManagerDelegate, CBPeripheralDelega
 
     func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
         guard central === self.central, peripheral === selected else { return }
+        prepare(peripheral)
+    }
+
+    private func prepare(_ peripheral: CBPeripheral) {
+        guard peripheral.delegate !== self else { return }
         stopScanning()
         onConnecting?()
         setDeadline(.seconds(40), issue: .pairing)
@@ -190,7 +214,12 @@ final class CXConnection: NSObject, CBCentralManagerDelegate, CBPeripheralDelega
             })
         else { return fail(.missingService) }
         self.output = output
-        peripheral.setNotifyValue(true, for: input)
+        if input.isNotifying {
+            // A restored connection can already have its notification subscription.
+            ready(peripheral)
+        } else {
+            peripheral.setNotifyValue(true, for: input)
+        }
     }
 
     func peripheral(
@@ -199,6 +228,10 @@ final class CXConnection: NSObject, CBCentralManagerDelegate, CBPeripheralDelega
     ) {
         guard peripheral === selected, characteristic.uuid == Self.notify else { return }
         guard error == nil, characteristic.isNotifying else { return fail(.pairing) }
+        ready(peripheral)
+    }
+
+    private func ready(_ peripheral: CBPeripheral) {
         deadline?.cancel()
         onReady?(peripheral.identifier)
     }

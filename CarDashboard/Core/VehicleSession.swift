@@ -206,6 +206,20 @@ final class VehicleSession {
         reloadWidget()
     }
 
+    private func showSimulationPreview() {
+        guard state == .simulation, let previewURL,
+            let preview = makeSnapshot(name: "Simulation", at: .now),
+            (try? preview.save(to: previewURL)) != nil
+        else { return }
+        reloadWidget()
+    }
+
+    private func clearSimulationPreview() {
+        guard let previewURL, (try? FileManager.default.removeItem(at: previewURL)) != nil
+        else { return }
+        reloadWidget()
+    }
+
     private func clearSnapshot() {
         latestSnapshot = nil
         lastSave = nil
@@ -254,6 +268,12 @@ final class VehicleSession {
     private(set) var state = ConnectionState.offline
     private(set) var issue: ConnectionIssue?
     private(set) var adapterID: UUID?
+    @ObservationIgnored private var inBackground = false
+    @ObservationIgnored private var stoppedSince: Date?
+    @ObservationIgnored private var waitingForReturn = false
+    private var canConnectInBackground: Bool {
+        adapterID != nil && preferences.connectInBackground
+    }
     @ObservationIgnored private var retried = false
     private(set) var retryScheduled = false
     var canRetryConnection: Bool {
@@ -324,9 +344,18 @@ final class VehicleSession {
         updateWidgetUnits()
     }
 
+    func restoreConnection() {
+        guard source == .obd, canConnectInBackground else { return }
+        inBackground = true
+        scanForAdapters()
+    }
+
     func activate() {
+        inBackground = false
+        stoppedSince = nil
         refreshUnits()
-        guard state == .offline, !adapter.scanning else { return }
+        if source == .obd { clearSimulationPreview() }
+        guard state == .offline, !adapter.scanning, !retryScheduled else { return }
         if source == .simulation {
             simulate()
         } else {
@@ -335,17 +364,22 @@ final class VehicleSession {
     }
 
     func suspend() {
-        // Going Home ends the session. Only Simulator has a separate preview file.
-        if state == .simulation, let previewURL,
-            let preview = makeSnapshot(name: "Simulation", at: .now),
-            (try? preview.save(to: previewURL)) != nil
-        {
-            reloadWidget()
+        inBackground = canConnectInBackground
+        if source == .simulation {
+            guard state == .simulation else { return }
+            showSimulationPreview()
+            stop()
+            source = .obd
+            simulatedFault = false
+            simulatedWarnings = false
+            if canConnectInBackground { scanForAdapters() }
+        } else if canConnectInBackground && !retryScheduled {
+            // Keep both a pending CX connection and an active trip across app switches.
+            saveHistory()
+            saveSnapshot(final: true)
+        } else {
+            stop()
         }
-        stop()
-        source = .obd
-        simulatedFault = false
-        simulatedWarnings = false
     }
 
     func forgetAdapter() {
@@ -358,11 +392,21 @@ final class VehicleSession {
 
     private func connectionFailed(_ reason: ConnectionIssue) {
         guard source == .obd else { return }
-        stop(reason)
-        // Unbounded reconnect attempts can keep a parked car's adapter awake.
-        guard !retried, [.ignition, .noReply, .timeout, .interrupted].contains(reason) else {
+        let engineSilent = reason == .ignition || reason == .noReply
+        // Stop all serial traffic when parked. With the existing BLE link left idle, iOS
+        // can still report departure without repeatedly waking the CX by reconnecting.
+        let waitForDeparture = canConnectInBackground && engineSilent && (inBackground || retried)
+        stop(reason, waitForDeparture: waitForDeparture)
+        if reason == .interrupted, adapterID != nil {
+            // Wait once for the saved CX. Repeated drops while parked must not wake it again.
+            guard !waitingForReturn else { return }
+            waitingForReturn = true
+            beginScan()
             return
         }
+        guard !inBackground, !retried,
+            [.ignition, .noReply, .timeout, .interrupted].contains(reason)
+        else { return }
         retried = true
         retryScheduled = true
         task = Task { [weak self] in
@@ -374,10 +418,6 @@ final class VehicleSession {
 
     func select(_ source: Source) {
         guard source != self.source else { return }
-        if source == .obd, let previewURL {
-            try? FileManager.default.removeItem(at: previewURL)
-            reloadWidget()
-        }
         stop()
         simulatedFault = false
         simulatedWarnings = false
@@ -385,7 +425,7 @@ final class VehicleSession {
         activate()
     }
 
-    func stop(_ reason: ConnectionIssue? = nil) {
+    func stop(_ reason: ConnectionIssue? = nil, waitForDeparture: Bool = false) {
         saveHistory()
         saveSnapshot(final: true)
         identity = VehicleIdentity()
@@ -399,8 +439,9 @@ final class VehicleSession {
         retryScheduled = false
         expiry?.cancel()
         expiry = nil
-        adapter.close()
+        if !waitForDeparture { adapter.close() }
         engineID = nil
+        stoppedSince = nil
         state = .offline
         issue = reason
         readings.removeAll()
@@ -414,6 +455,7 @@ final class VehicleSession {
 
     func scanForAdapters() {
         retried = false
+        waitingForReturn = false
         beginScan()
     }
 
@@ -475,6 +517,7 @@ final class VehicleSession {
         #endif
         let start = ContinuousClock.now
         sampleSimulation(seconds: 0, at: .now)
+        showSimulationPreview()
         task = Task { [weak self] in
             while self != nil {
                 try? await Task.sleep(for: .milliseconds(250))
@@ -605,6 +648,25 @@ final class VehicleSession {
         }
     }
 
+    private var engineOrVehicleMoving: Bool {
+        let running =
+            readings[.rpm]?.value
+            ?? readings[usesAirFlow ? .airFlow : .fuelRate]?.value
+        return (running ?? 0) > 0 || (readings[.speed]?.value ?? 0) > 0
+    }
+
+    func shouldEndBackgroundTrip(at now: Date = .now) -> Bool {
+        guard inBackground, !engineOrVehicleMoving else {
+            stoppedSince = nil
+            return false
+        }
+        guard let stoppedSince else {
+            stoppedSince = now
+            return false
+        }
+        return now.timeIntervalSince(stoppedSince) >= 30
+    }
+
     func poll(using transport: OBDReader) async throws {
         var reader = transport
         try await reader.prepare()
@@ -641,7 +703,7 @@ final class VehicleSession {
         var samples = 0
 
         while !Task.isCancelled {
-            if scanRequested {
+            if scanRequested && !inBackground {
                 scanRequested = false
                 // Keep the first scan short. Request the freeze frame on an explicit rescan.
                 let update = try await reader.scan(includeFrame: diagnostics.scannedAt != nil)
@@ -651,26 +713,32 @@ final class VehicleSession {
                 scanningCodes = false
                 lastReadiness = .now
             }
-            if reader.supported.contains(1), Date.now.timeIntervalSince(lastReadiness) >= 15 {
+            if !inBackground, reader.supported.contains(1),
+                Date.now.timeIntervalSince(lastReadiness) >= 15
+            {
                 let bytes = try await reader.current(1)
                 try Task.checkCancellation()
                 diagnostics.readiness = bytes.flatMap(OBD.readiness)
                 lastReadiness = .now
             }
-            guard
-                let parameter = schedule.next(
+            let next: OBD.Parameter?
+            if inBackground {
+                next = schedule.nextForTrip(usesAirFlow: usesAirFlow)
+            } else {
+                next = schedule.next(
                     widgets: preferences.widgets.map(\.metric), detail: focusedMetric)
-            else {
-                throw ConnectionIssue.ignition
             }
+            guard let parameter = next else { throw ConnectionIssue.ignition }
             let bytes = try await reader.current(parameter.pid)
             try Task.checkCancellation()
             let value = bytes.flatMap(parameter.decode)
             recordSensor(parameter.metric, value: value)
             if value != nil {
                 misses = 0
+                if waitingForReturn && engineOrVehicleMoving { waitingForReturn = false }
                 if state != .live {
                     state = .live
+                    clearSimulationPreview()
                     refreshDiagnostics()
                 }
                 captureSnapshot()
@@ -683,11 +751,16 @@ final class VehicleSession {
                 if misses >= 6 { throw ConnectionIssue.noReply }
             }
             samples += 1
+            if inBackground {
+                if shouldEndBackgroundTrip() { throw ConnectionIssue.ignition }
+                try await Task.sleep(for: .milliseconds(500))
+                continue
+            }
             if canPollCamry, value != nil, samples.isMultiple(of: 3) {
                 try await pollCamry(reader)
             }
             // Extra parameters are only needed in Diagnostics. Keep polling the instruments between them.
-            if showingDiagnostics, !additional.isEmpty, samples.isMultiple(of: 3) {
+            if !inBackground, showingDiagnostics, !additional.isEmpty, samples.isMultiple(of: 3) {
                 let index = extraIndex % additional.count
                 let pid = additional[index].id
                 let data = try await reader.current(pid)

@@ -41,15 +41,25 @@ struct VehicleSnapshot: Codable, Equatable {
     }
 
     static func previewFile(for url: URL?) -> URL? {
-        #if targetEnvironment(simulator)
-            url?.appendingPathExtension("preview")
-        #else
-            nil
-        #endif
+        url?.appendingPathExtension("preview")
+    }
+
+    // Schedule the return to real data even if the app never comes back to the foreground.
+    static func widgetTimeline(from url: URL? = file, at now: Date = .now)
+        -> [(date: Date, snapshot: Self?)]
+    {
+        let real = load(from: url)
+        if let preview = load(from: previewFile(for: url)),
+            preview.date > (real?.date ?? .distantPast), preview.date <= now
+        {
+            let end = preview.date.addingTimeInterval(5 * 60)
+            if now < end { return [(now, preview), (end, real)] }
+        }
+        return [(now, real)]
     }
 
     static func forWidget(from url: URL? = file) -> Self? {
-        load(from: url) ?? load(from: previewFile(for: url))
+        widgetTimeline(from: url).first?.snapshot
     }
 
     func save(to url: URL) throws {

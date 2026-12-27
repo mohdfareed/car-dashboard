@@ -53,6 +53,46 @@ struct VehicleIdentityTests {
         try #require(session.state == .live)
     }
 
+    @Test func appSwitchesKeepTheSavedAdapterAndTheSameTripUntilOptOut() async throws {
+        let suite = UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        let adapter = UUID()
+        defaults.set(adapter.uuidString, forKey: "adapter")
+        let session = VehicleSession(defaults: defaults)
+        defer {
+            session.stop()
+            defaults.removePersistentDomain(forName: suite)
+        }
+        try await connect(session, vin: TestECU.kentucky)
+        let distance = try #require(session.readings[.tripDistance])
+        let start = try #require(session.readings[.speed]?.updatedAt)
+        session.suspend()
+        #expect(session.state == .live)
+        session.recordSensor(.speed, value: 90, at: start.addingTimeInterval(2))
+        session.activate()
+        #expect(session.readings[.tripDistance] === distance)
+        #expect(abs((distance.value ?? 0) - 0.05) < 0.0001)
+        #expect(session.identity.vin != nil)
+
+        let idle = start.addingTimeInterval(3)
+        session.recordSensor(.speed, value: 0, at: idle)
+        session.recordSensor(.fuelRate, value: 1, at: idle)
+        session.suspend()
+        #expect(!session.shouldEndBackgroundTrip(at: idle))
+        #expect(!session.shouldEndBackgroundTrip(at: idle.addingTimeInterval(60)))
+        let parked = idle.addingTimeInterval(61)
+        session.recordSensor(.fuelRate, value: 0, at: parked)
+        #expect(!session.shouldEndBackgroundTrip(at: parked))
+        #expect(session.shouldEndBackgroundTrip(at: parked.addingTimeInterval(30)))
+
+        session.activate()
+        session.preferences.connectInBackground = false
+        session.suspend()
+        #expect(session.state == .offline)
+        #expect(session.adapterID == adapter)
+        #expect(session.readings.isEmpty)
+    }
+
     @Test func carHistorySurvivesReopeningWithoutCountingCheckpointsOrTripResetsTwice() async throws
     {
         let suite = UUID().uuidString

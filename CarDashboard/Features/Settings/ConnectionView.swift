@@ -79,7 +79,8 @@ struct ConnectionView: View {
     }
 
     private var adapterSection: some View {
-        Section {
+        @Bindable var session = session
+        return Section {
             LabeledContent("OBDLink CX") { SourceLabel() }
             if let issue = session.issue {
                 Text(issue.localizedDescription).foregroundStyle(.secondary)
@@ -110,14 +111,21 @@ struct ConnectionView: View {
                     .accessibilityIdentifier("startSimulation")
             }
             if session.adapterID != nil {
+                Toggle("Connect in Background", isOn: $session.preferences.connectInBackground)
                 Button("Forget Adapter", role: .destructive) { session.forgetAdapter() }
             }
         } header: {
             Text("Adapter")
         } footer: {
-            if session.issue != .unavailable {
+            if session.adapterID != nil {
                 Text(
-                    "While parked, turn on the ignition and select your CX once. Accept pairing within five minutes of powering it on. Car Dashboard reconnects when you open the app and only reads vehicle data."
+                    session.preferences.connectInBackground
+                        ? "Car Dashboard can reconnect to this adapter and continue your trip while you use other apps. Background readings stop when the engine stops responding."
+                        : "Leaving Car Dashboard disconnects the adapter and ends the trip."
+                )
+            } else if session.issue != .unavailable {
+                Text(
+                    "While parked, turn on the ignition and select your CX. Accept pairing within five minutes of powering it on."
                 )
             }
         }

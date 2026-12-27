@@ -364,11 +364,7 @@ private struct CalculationWidget: View {
                         ? "Set a fuel price"
                         : metric == .estimatedRange ? "Estimating…" : "Waiting for data…"
                 ).font(.caption)
-            } else if metric != .fuelRemaining
-                && (metric != .estimatedRange || session.rangeBasis != .driving)
-            {
-                Text(session.calculationCaption(metric)).font(.caption).foregroundStyle(.secondary)
-            } else if let fuel {
+            } else if metric == .fuelRemaining || metric == .estimatedRange, let fuel {
                 if large {
                     Label {
                         AnimatedValue("\(Metric.fuel.format(fuel, units))% remaining", value: fuel)

@@ -2,7 +2,7 @@ import SwiftUI
 import WidgetKit
 
 private struct Entry: TimelineEntry {
-    let date = Date.now
+    var date = Date.now
     let snapshot: VehicleSnapshot?
 
     static var example: Self {
@@ -27,8 +27,10 @@ private struct Provider: TimelineProvider {
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<Entry>) -> Void) {
-        // The app requests a reload when it saves or clears the summary.
-        completion(Timeline(entries: [Entry(snapshot: .forWidget())], policy: .never))
+        let entries = VehicleSnapshot.widgetTimeline().map {
+            Entry(date: $0.date, snapshot: $0.snapshot)
+        }
+        completion(Timeline(entries: entries, policy: .never))
     }
 }
 

@@ -134,6 +134,24 @@ struct OBDTests {
         }
     }
 
+    @Test func backgroundReadsOnlyTripInputsAndOccasionalTankLevels() {
+        let now = Date.now
+        var schedule = PollSchedule(OBD.parameters)
+        let samples = (0..<10).compactMap { _ in
+            schedule.nextForTrip(usesAirFlow: false, at: now)?.metric
+        }
+        #expect(Set(samples) == [.rpm, .speed, .fuelRate, .fuel])
+        #expect(samples.filter { $0 == .fuel }.count == 1)
+        let later = now.addingTimeInterval(15)
+        #expect(schedule.nextForTrip(usesAirFlow: false, at: later)?.metric == .fuel)
+
+        var camry = PollSchedule(OBD.parameters.filter { $0.metric != .fuelRate })
+        let estimates = (0..<6).compactMap { _ in
+            camry.nextForTrip(usesAirFlow: true, at: now)?.metric
+        }
+        #expect(Set(estimates) == [.rpm, .speed, .airFlow, .fuel])
+    }
+
     @Test func additionalReadingsAreRestrictedToReportedPIDs() async throws {
         var reader = OBDReader { request in
             switch request {
