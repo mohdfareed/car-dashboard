@@ -1,27 +1,31 @@
+# rubocop:disable Naming/FileName
+# rubocop:enable Naming/FileName
+# frozen_string_literal: true
+
 opt_out_usage
 skip_docs
 
-ENV["FL_REPORT_PATH"] = File.expand_path("../build")
-FileUtils.mkdir_p(ENV["FL_REPORT_PATH"])
+ENV['FL_REPORT_PATH'] = File.expand_path('../build')
+FileUtils.mkdir_p(ENV['FL_REPORT_PATH'])
 
 lane :check do
-  sh("cd .. && ./Scripts/check.sh")
+  sh('cd .. && ./Scripts/check.sh')
 end
 
 lane :build do
-  sh("cd .. && ./Scripts/build.sh")
+  sh('cd .. && ./Scripts/build.sh')
 end
 
 lane :test do
-  sh("cd .. && ./Scripts/test.sh")
+  sh('cd .. && ./Scripts/test.sh')
 end
 
 lane :archive do
-  sh("cd .. && xcodebuild -quiet -project CarDashboard.xcodeproj -scheme CarDashboard " \
+  sh('cd .. && xcodebuild -quiet -project CarDashboard.xcodeproj -scheme CarDashboard ' \
      "-configuration Release -destination 'generic/platform=iOS' " \
-     "-archivePath build/CarDashboard.xcarchive CODE_SIGNING_ALLOWED=NO archive")
+     '-archivePath build/CarDashboard.xcarchive CODE_SIGNING_ALLOWED=NO archive')
 end
 
 lane :upload do
-  sh("cd .. && ./Scripts/upload.sh")
+  sh('cd .. && ./Scripts/upload.sh')
 end

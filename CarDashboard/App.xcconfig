@@ -3,7 +3,7 @@ APP_DISPLAY_NAME = Car Dashboard
 APP_BUNDLE_ID = io.github.mohdfareed.CarDashboard
 
 // Deployment
-IPHONEOS_DEPLOYMENT_TARGET = 27.3
+IPHONEOS_DEPLOYMENT_TARGET = 27.0
 TARGETED_DEVICE_FAMILY = 1
 
 // Versioning

@@ -30,10 +30,7 @@ jobs:
 
       - name: Prepare iPhone Duo
         run: |
-          if ! xcrun simctl list runtimes available | grep -F 'iOS 27.3 '; then
-            xcodebuild -downloadPlatform iOS -buildVersion 27.3
-          fi
-          udid=$(xcrun simctl create 'CI Duo' com.apple.CoreSimulator.SimDeviceType.iPhone-Duo com.apple.CoreSimulator.SimRuntime.iOS-27-3)
+          udid=$(xcrun simctl create 'CI Duo' com.apple.CoreSimulator.SimDeviceType.iPhone-Duo com.apple.CoreSimulator.SimRuntime.iOS-27-2)
           echo "TEST_DESTINATION=platform=iOS Simulator,id=$udid" >> "$GITHUB_ENV"
 
       - name: Build and test

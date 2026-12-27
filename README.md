@@ -2,6 +2,7 @@
 
 Car Dashboard is a native iPhone app for monitoring live vehicle data and
 reading diagnostic trouble codes through an OBD-II adapter.
+It requires iOS 27.0 or later.
 
 ## Dependencies
 
@@ -61,7 +62,8 @@ Each test run saves it beside `xcodebuild.log` in a new `build/tests.*` folder.
 
 [Verify](.github/workflows/verify.yml) runs `fastlane check` and `fastlane test`
 on pull requests to `main` and pushes to `main`. It uses Xcode 27.3 and an
-iPhone Duo running iOS 27.3. Test artifacts are kept for seven days.
+iPhone Duo using the runner’s preinstalled iOS 27 runtime. Test artifacts
+are kept for seven days.
 
 The [main branch ruleset](.github/main.ruleset.json) requires the GitHub
 Actions check `iOS verification` with a bypass for the maintainer. GitHub
