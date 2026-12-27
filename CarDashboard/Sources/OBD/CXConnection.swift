@@ -8,7 +8,7 @@ final class CXConnection: NSObject, OBDAdapter, CBCentralManagerDelegate, CBPeri
     let savedDeviceKey = "adapter"  // Preserve the original CX pairing.
     let pairingInstructions =
         "While parked, turn on the ignition and select your CX. Accept pairing within five minutes of powering it on."
-    let features: Set<AdapterFeature> = [.backgroundConnection, .stpx, .stnKLine]
+    let features: Set<AdapterFeature> = [.backgroundConnection, .stpx, .stnKLine, .stnMonitor]
 
     private static let service = CBUUID(string: "FFF0")
     private static let notify = CBUUID(string: "FFF1")
@@ -101,14 +101,28 @@ final class CXConnection: NSObject, OBDAdapter, CBCentralManagerDelegate, CBPeri
         onEvent?(.failed(issue))
     }
 
-    private func setDeadline(_ duration: Duration, issue: ConnectionIssue) {
+    private func setDeadline(_ duration: Duration, issue: ConnectionIssue, monitoring: Bool = false)
+    {
         deadline?.cancel()
+        let end = ContinuousClock.now + duration
         deadline = Task { [weak self] in
-            try? await Task.sleep(for: duration)
+            if monitoring {
+                try? await Task.sleep(for: .milliseconds(1500))
+                guard !Task.isCancelled else { return }
+                self?.stopMonitoring()
+            }
+            try? await Task.sleep(until: end, clock: .continuous)
             guard !Task.isCancelled, let self else { return }
             self.recorder?.log(.bluetooth, "Deadline expired")
             self.fail(issue)
         }
+    }
+
+    // STM 1 ends on the first matching frame. If the bus is quiet, interrupt it
+    // with a space. A carriage return could repeat STM if a frame just arrived.
+    private func stopMonitoring() {
+        guard let selected, let output, pending != nil, buffer.beginInterrupt() else { return }
+        selected.writeValue(Data([0x20]), for: output, type: .withResponse)
     }
 
     func exchange(_ request: OBD.Request) async throws -> String {
@@ -122,7 +136,7 @@ final class CXConnection: NSObject, OBDAdapter, CBCentralManagerDelegate, CBPeri
         return try await withCheckedThrowingContinuation { continuation in
             pending = continuation
             buffer = ReplyBuffer()
-            setDeadline(request.timeout, issue: .timeout)
+            setDeadline(request.timeout, issue: .timeout, monitoring: request == .camry(.monitor))
             nextCommand = .now + .milliseconds(100)
             recorder?.sent(request)
             selected.writeValue(bytes, for: output, type: .withResponse)
@@ -304,6 +318,13 @@ struct ReplyBuffer {
     private var acknowledged = false
     private(set) var fragments = 0
     var count: Int { data.count }
+
+    // Wait for the interrupt's own BLE acknowledgement as well as the prompt.
+    mutating func beginInterrupt() -> Bool {
+        guard acknowledged, !data.contains(0x3E) else { return false }
+        acknowledged = false
+        return true
+    }
 
     mutating func acknowledge() -> String? {
         acknowledged = true

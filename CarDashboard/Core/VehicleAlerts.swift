@@ -1,7 +1,47 @@
 import Foundation
 import UserNotifications
 
-struct AlertSettings: Codable, Equatable {
+struct AlertPreferences: Codable, Equatable {
+    var lowFuel = false
+    var checkEngine = false
+    var highCoolant = false
+    var lowPressure = false
+
+    func changes(from old: Self) -> Set<VehicleAlert> {
+        var changed = Set<VehicleAlert>()
+        if lowFuel != old.lowFuel { changed.insert(.fuel) }
+        if checkEngine != old.checkEngine { changed.insert(.engine) }
+        if highCoolant != old.highCoolant { changed.insert(.coolant) }
+        if lowPressure != old.lowPressure { changed.insert(.pressure) }
+        return changed
+    }
+}
+
+extension AlertPreferences {
+    // Old limits indicate which alerts were on. They were shared across cars,
+    // so the old tire threshold cannot establish any one car's door label.
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        let previous = try decoder.container(keyedBy: Previous.self)
+        lowFuel =
+            try values.decodeIfPresent(Bool.self, forKey: .lowFuel)
+            ?? (previous.decodeIfPresent(Int.self, forKey: .fuelPercent) != nil)
+        checkEngine = try values.decode(Bool.self, forKey: .checkEngine)
+        highCoolant =
+            try values.decodeIfPresent(Bool.self, forKey: .highCoolant)
+            ?? (previous.decodeIfPresent(Int.self, forKey: .coolantCelsius) != nil)
+        lowPressure =
+            try values.decodeIfPresent(Bool.self, forKey: .lowPressure)
+            ?? (previous.decodeIfPresent(Double.self, forKey: .pressureKPa) != nil)
+    }
+
+    private enum Previous: String, CodingKey {
+        case fuelPercent, coolantCelsius, pressureKPa
+    }
+}
+
+/// Effective limits for the connected vehicle. Missing limits leave the alert inactive.
+struct AlertSettings {
     var fuelPercent: Int?
     var checkEngine = false
     var coolantCelsius: Int?
@@ -10,15 +50,6 @@ struct AlertSettings: Codable, Equatable {
     // Intervals are in seconds. The scheduler combines these with trip requirements.
     var backgroundIntervals: [Metric: TimeInterval] {
         coolantCelsius == nil ? [:] : [.coolant: 10]
-    }
-
-    func changes(from old: Self) -> Set<VehicleAlert> {
-        var changed = Set<VehicleAlert>()
-        if fuelPercent != old.fuelPercent { changed.insert(.fuel) }
-        if checkEngine != old.checkEngine { changed.insert(.engine) }
-        if coolantCelsius != old.coolantCelsius { changed.insert(.coolant) }
-        if pressureKPa != old.pressureKPa { changed.insert(.pressure) }
-        return changed
     }
 }
 

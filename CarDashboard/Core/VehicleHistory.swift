@@ -10,6 +10,7 @@ final class SavedVehicle {
     var distance = 0.0
     var fuel = 0.0
     var tireOrder: [Int]?
+    var coldTirePSI: Int?
     var notifiedAlerts: [String]?
     private var tireData: Data?
 

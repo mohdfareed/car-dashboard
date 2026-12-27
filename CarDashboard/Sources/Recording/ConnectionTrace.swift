@@ -39,7 +39,10 @@ nonisolated struct TraceEvent: Codable {
 extension OBD.Request {
     /// Only retain recognized responses to this exact request. Even hex can contain a VIN.
     func recordableReply(_ reply: String) -> String? {
-        if case .information = self { return nil }
+        switch self {
+        case .information, .current(0xA6), .camry(.odometer), .camry(.monitor): return nil
+        default: break
+        }
         let lines = reply.split(whereSeparator: \.isNewline)
         var continuing = Set<String>()
         for line in lines {

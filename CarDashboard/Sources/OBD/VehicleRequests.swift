@@ -1,6 +1,20 @@
 // An adapter opts into background restoration and commands beyond standard OBD-II.
 nonisolated enum AdapterFeature {
-    case backgroundConnection, stpx, stnKLine
+    case backgroundConnection, stpx, stnKLine, stnMonitor
+}
+
+/// Unverified readings for one developer test. Never merged with trip or vehicle history.
+struct OdometerReadings: Equatable {
+    enum Result: Equatable {
+        case notAdvertised, unavailable, unrecognized
+        case kilometers(Double)
+        case miles(Int)
+        case unknownUnit(Int)
+    }
+
+    let standard: Result
+    let manufacturer: Result
+    let broadcast: Result
 }
 
 /// Approved supplemental reads for a specific engine and adapter combination.
@@ -12,6 +26,7 @@ struct VehicleRequests {
     var fluid: Read<Double>?
     var lights: Read<WarningLights>?
     var tires: Read<TireSample>?
+    var odometer: ((OBDReader, () -> Bool) async throws -> OdometerReadings?)?
 
     func includes(_ metric: Metric) -> Bool {
         switch metric {

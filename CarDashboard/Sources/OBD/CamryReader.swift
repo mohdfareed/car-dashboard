@@ -12,6 +12,9 @@ extension VehicleRequests {
         if features.contains(.stnKLine) {
             requests.tires = { try await $0.readTires() }
         }
+        if features.contains(.stnMonitor) {
+            requests.odometer = { try await $0.camryOdometer(while: $1) }
+        }
         return requests
     }
 }
@@ -23,6 +26,14 @@ enum CamryCommand: String {
     case brakeFilter = "ATCRA7B8"
     case warningLights = "STPX H:7B0,D:213D"
     case automaticFilter = "ATCRA"
+
+    case odometer = "STPX H:7E0,D:2128"
+    case rawCAN = "STP31"
+    case silent = "STCMM0"
+    case meterFilter = "ATCRA611"
+    case meterPass = "STFPA 611,7FF"
+    case monitor = "STM 1"
+    case defaultFilters = "ATAR"
 
     case protocolNumber = "ATDPN"
     case closeProtocol = "STPC"
@@ -72,6 +83,62 @@ extension OBDReader {
         let data = try await response(.warningLights, ecu: 0x7B8, pid: 0x3D)
         guard try await send(.automaticFilter) == "OK" else { throw ConnectionIssue.adapter }
         return data.flatMap(CamrySignals.warnings)
+    }
+
+    func camryOdometer(while active: () -> Bool) async throws -> OdometerReadings? {
+        guard active() else { return nil }
+        let standard = try await standardOdometer()
+        guard active() else { return nil }
+        let toyota = try await response(.odometer, ecu: 0x7E8, pid: 0x28)
+        guard active() else { return nil }
+        let broadcast = try await meterBroadcast(while: active)
+        return OdometerReadings(
+            standard: standard, manufacturer: toyota.map(CamrySignals.odometer) ?? .unavailable,
+            broadcast: broadcast)
+    }
+
+    // Keep raw monitoring exclusive to this exchange. Restore normal filtering
+    // even on rejection, no frame or suspension. A transport error ends the connection.
+    private func meterBroadcast(while active: () -> Bool) async throws -> OdometerReadings.Result {
+        let mode = try await send(.protocolNumber)
+        guard mode == "6" || mode == "A6", active() else { return .unavailable }
+        guard try await send(.closeProtocol) == "OK" else { return .unavailable }
+        var result = OdometerReadings.Result.unavailable
+        for command in [CamryCommand.rawCAN, .silent, .meterFilter, .meterPass, .monitor] {
+            guard active() else { break }
+            let reply = try await send(command)
+            if command == .monitor {
+                result = Self.meterCandidate(reply)
+            } else if reply != "OK" {
+                break
+            }
+        }
+        for command in [CamryCommand.closeProtocol, .defaultFilters, .canProtocol, .broadcast] {
+            guard try await send(command) == "OK" else { throw ConnectionIssue.adapter }
+        }
+        return result
+    }
+
+    // 0x611 layout is a hypothesis for the XV40. Later Toyota clusters send
+    // units in byte 3 and a big-endian count in bytes 4–7 (zero-based).
+    // https://github.com/commaai/opendbc/blob/master/opendbc/dbc/generator/toyota/_toyota_2017.dbc
+    static func meterCandidate(_ reply: String) -> OdometerReadings.Result {
+        for line in reply.split(whereSeparator: \.isNewline) {
+            let hex = line.filter { !$0.isWhitespace }
+            guard hex.hasPrefix("611") else { continue }
+            var data = hex.dropFirst(3)
+            if data.count == 17, data.first == "8" { data = data.dropFirst() }
+            guard data.count == 16, data.allSatisfy(\.isHexDigit),
+                let flags = UInt8(data.dropFirst(6).prefix(2), radix: 16),
+                let count = Int(data.suffix(8), radix: 16), (1...999_999).contains(count)
+            else { return .unrecognized }
+            switch (flags >> 1) & 3 {
+            case 1: return .kilometers(Double(count))
+            case 2: return .miles(count)
+            default: return .unknownUnit(count)
+            }
+        }
+        return .unavailable
     }
 
     // The US XV40 uses a separate K-line. Never interleave these reads with CAN requests.

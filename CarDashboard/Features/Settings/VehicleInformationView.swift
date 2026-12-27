@@ -81,6 +81,20 @@ private struct SavedVehicleSection: View {
         Section {
             LabeledContent(saved.vehicle.name, value: "VIN ending in \(saved.suffix)")
                 .privacySensitive()
+            if !saved.vehicle.profile.coldTirePressuresPSI.isEmpty {
+                Picker(
+                    "Cold Tire Pressure",
+                    selection: Binding(
+                        get: { saved.coldTirePSI },
+                        set: { session.setColdTirePSI($0, for: saved) })
+                ) {
+                    Text("Not set").tag(nil as Int?)
+                    ForEach(saved.vehicle.profile.coldTirePressuresPSI, id: \.self) { psi in
+                        Text("\(psi) psi").tag(Optional(psi))
+                    }
+                }
+                .pickerStyle(.menu)
+            }
             LabeledContent("Distance sampled") {
                 AnimatedValue(
                     Metric.tripDistance.format(distance, units, includingUnit: true),
@@ -126,6 +140,9 @@ private struct SavedVehicleSection: View {
         } header: {
             Text(current ? "Current Vehicle History" : "Saved Vehicle")
         } footer: {
+            if !saved.vehicle.profile.coldTirePressuresPSI.isEmpty {
+                Text("Choose the cold pressure printed on the driver’s door label.")
+            }
             Text(
                 "Only distance and fuel measured together count toward the driving average. Your full VIN isn’t saved."
             )

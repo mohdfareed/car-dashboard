@@ -22,6 +22,10 @@ final class VehicleSession {
     var vehicle: Vehicle {
         source == .simulation ? Drive.vehicle : connectedProfile ?? preferences.vehicle ?? .generic
     }
+
+    var alerts: AlertSettings {
+        vehicle.profile.alerts(preferences.alerts, coldTirePSI: savedVehicle?.coldTirePSI)
+    }
     @ObservationIgnored private var lastCheckpoint = Date.distantPast
     @ObservationIgnored private var trip = Trip()
     private(set) var estimate = RangeEstimate()
@@ -40,11 +44,11 @@ final class VehicleSession {
         if identity.vin != nil {
             connectedProfile = vehicle
             savedVehicle?.profile = vehicle.rawValue
-            history.save()
         } else {
             preferences.vehicle = vehicle
             estimate = RangeEstimate()
         }
+        resetAlerts([.fuel, .coolant, .pressure], for: savedVehicle)
         resetVehicleReadings()
         resetTrip()
     }
@@ -155,11 +159,30 @@ final class VehicleSession {
         readings[.estimatedRange]?.record(range, at: now)
     }
 
+    func setColdTirePSI(_ psi: Int?, for saved: SavedVehicle) {
+        guard source == .obd, saved.coldTirePSI != psi,
+            psi == nil || saved.vehicle.profile.coldTireKPa(psi) != nil
+        else { return }
+        saved.coldTirePSI = psi
+        resetAlerts([.pressure], for: saved)
+        if saved === savedVehicle { captureSnapshot() }
+    }
+
+    private func resetAlerts(_ changed: Set<VehicleAlert>, for saved: SavedVehicle?) {
+        saved?.notifiedAlerts?.removeAll { key in changed.contains { $0.rawValue == key } }
+        history.save()
+        if saved === savedVehicle {
+            alertMonitor.reset(changed)
+            recordSettings()
+        }
+    }
+
     private func recordAlert(_ alert: VehicleAlert, _ value: Double?, complete: Bool = true) {
         guard source == .obd, state == .live, let value else { return }
+        let settings = alerts
         let previous = alertMonitor.notified
         let send = alertMonitor.record(
-            alert, value: value, settings: preferences.alerts, complete: complete,
+            alert, value: value, settings: settings, complete: complete,
             authorized: notifications?.authorized == true)
         if previous != alertMonitor.notified, let savedVehicle {
             savedVehicle.notifiedAlerts = alertMonitor.notified.map(\.rawValue).sorted()
@@ -173,7 +196,7 @@ final class VehicleSession {
         }
         if send {
             let message: String
-            if alert == .pressure, let tires, let limit = preferences.alerts.pressureKPa {
+            if alert == .pressure, let tires, let limit = settings.pressureKPa {
                 message = tires.lowPressureMessage(below: limit, units: units)
             } else {
                 message = alert.message(value, units: units)
@@ -303,6 +326,11 @@ final class VehicleSession {
     private(set) var tires: TireSample?
     enum TireScanState { case idle, requested, reading, complete, unavailable }
     private(set) var tireScan = TireScanState.idle
+    enum OdometerTest: Equatable {
+        case idle, requested, reading, parkRequired
+        case finished(OdometerReadings)
+    }
+    private(set) var odometerTest = OdometerTest.idle
     private var engineID: UInt16?
     private var vehiclePolling: VehiclePolling?
 
@@ -386,7 +414,7 @@ final class VehicleSession {
 
     private func recordSettings() {
         recorder.settings(
-            preferences.alerts, background: preferences.connectInBackground,
+            alerts, background: preferences.connectInBackground,
             authorized: notifications?.authorized == true)
     }
 
@@ -441,6 +469,7 @@ final class VehicleSession {
             .session, "Background",
             inBackground ? "Trip polling enabled" : "No background connection")
         if tireScan == .requested { tireScan = .idle }
+        if odometerTest == .requested || odometerTest == .reading { odometerTest = .idle }
         if source == .simulation {
             guard state == .simulation else { return }
             showSimulationPreview()
@@ -631,6 +660,7 @@ final class VehicleSession {
         warningLights = nil
         tires = nil
         tireScan = .idle
+        odometerTest = .idle
         for metric in Metric.allCases where metric.isVehicleSpecific {
             supported.remove(metric)
             readings[metric] = nil
@@ -644,6 +674,44 @@ final class VehicleSession {
 
     func requestTires() {
         if canReadTires && tireScan != .reading { tireScan = .requested }
+    }
+
+    var canTestOdometer: Bool {
+        source == .obd && state == .live && !inBackground
+            && vehiclePolling?.requests.odometer != nil && readings[.speed]?.value == 0
+            && (gear == .park || gear == nil) && odometerTest != .requested
+            && odometerTest != .reading
+    }
+
+    func requestOdometerTest() {
+        if canTestOdometer { odometerTest = .requested }
+    }
+
+    // Run inside the poll loop so only one operation owns the adapter, including
+    // during the temporary protocol switch. Require new speed and selector replies.
+    private func testOdometer(_ reader: OBDReader, speed: Double?) async throws {
+        guard let polling = vehiclePolling, let read = polling.requests.odometer,
+            !inBackground, speed == 0, let measured = readings[.speed]?.updatedAt
+        else {
+            odometerTest = .parkRequired
+            return
+        }
+        odometerTest = .reading
+        func active() -> Bool {
+            polling === vehiclePolling && odometerTest == .reading && !inBackground
+        }
+        let selector = try await polling.readSelector(reader)
+        try Task.checkCancellation()
+        guard active() else { return }
+        record(.selector(selector))
+        guard selector == .park, Date.now.timeIntervalSince(measured) < 3 else {
+            odometerTest = .parkRequired
+            return
+        }
+        let result = try await read(reader, active)
+        try Task.checkCancellation()
+        guard active(), let result else { return }
+        odometerTest = .finished(result)
     }
 
     func setTireOrder(_ order: [Int]?) {
@@ -763,9 +831,7 @@ final class VehicleSession {
         }
         identify(info)
         recorder.identification(info, profile: vehicle)
-        recorder.log(
-            .alert, "Notifications",
-            notifications?.authorized == true ? "Authorized" : "Not authorized")
+        recordSettings()
         engineID = reader.ecu
         resetVehicleReadings()
         configure(reader.parameters.map(\.metric))
@@ -809,7 +875,7 @@ final class VehicleSession {
                 schedule.recorded(1)
             }
             if state == .live, reader.supported.contains(1),
-                schedule.needsReadiness(inBackground: inBackground, alerts: preferences.alerts)
+                schedule.needsReadiness(inBackground: inBackground, alerts: alerts)
             {
                 let bytes = try await reader.current(1)
                 try Task.checkCancellation()
@@ -821,7 +887,7 @@ final class VehicleSession {
             let next: OBD.Parameter?
             if inBackground {
                 next = schedule.nextInBackground(
-                    usesAirFlow: usesAirFlow, alerts: preferences.alerts)
+                    usesAirFlow: usesAirFlow, alerts: alerts)
             } else {
                 next = schedule.next(
                     widgets: preferences.widgets.map(\.metric), detail: focusedMetric)
@@ -857,7 +923,9 @@ final class VehicleSession {
             }
             samples += 1
             if shouldEndBackgroundTrip() { throw ConnectionIssue.ignition }
-            if parameter.metric == .speed, let value {
+            if parameter.metric == .speed, odometerTest == .requested {
+                try await testOdometer(reader, speed: value)
+            } else if parameter.metric == .speed, let value {
                 try await checkParkedScan(reader, speed: value)
             }
             if inBackground {

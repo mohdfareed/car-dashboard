@@ -99,6 +99,20 @@ Only share with someone you trust. Times, speed, faults and other readings
 can be sensitive. The recorder excludes identification replies, peripheral
 names and Bluetooth IDs. See the [privacy policy](CarDashboard/Resources/Privacy.md).
 
+### Checking the Camry odometer
+
+With the CX connected and the Camry in Park, open **Settings → Developer →
+Test Odometer**. Stay parked with the app open. The test pauses other
+readings to check standard OBD (if advertised), Toyota’s engine computer
+and one possible instrument cluster broadcast. No recording is needed.
+
+Compare each result and its units with the dashboard odometer. Repeat
+after a trip to check that both readings increased by the same amount.
+CAN 611 uses a tentative interpretation from
+[later Toyotas](https://github.com/commaai/opendbc/blob/master/opendbc/dbc/generator/toyota/_toyota_2017.dbc).
+The app keeps results on the Developer screen for the current connection.
+Mileage stays out of recordings, vehicle history and widgets.
+
 ### Alerts
 
 In **Settings → Alerts**, allow local notifications and choose the alerts

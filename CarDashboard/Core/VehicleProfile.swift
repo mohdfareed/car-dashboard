@@ -24,6 +24,9 @@ struct VehicleProfile {
     var manufacturer: String?
     var tankLiters: Double?
     var ratedKmPerLiter: Double?
+    var lowFuelPercent: Int?
+    var highCoolantCelsius: Int?
+    var coldTirePressuresPSI: [Int] = []
     var estimatesFuelFromAirFlow = false
     var matches: (VIN) -> Bool = { _ in false }
     var requests: @MainActor (Set<AdapterFeature>) -> VehicleRequests? = { _ in nil }
@@ -37,6 +40,12 @@ struct VehicleProfile {
         tankLiters: 70,
         // EPA combined rating of 23 US mpg, converted to km per liter.
         ratedKmPerLiter: 23 * 1.609344 / 3.785411784,
+        // Toyota's low fuel light comes on at about 10.5 L of 70 L.
+        lowFuelPercent: 15,
+        // App advisory above the 2GR-FE's warmed-up range of 80–100 °C.
+        highCoolantCelsius: 105,
+        // The US V6 has different door labels for 16- and 17-inch wheels.
+        coldTirePressuresPSI: [30, 32],
         estimatesFuelFromAirFlow: true,
         matches: { vin in
             // 2GR-FE sedan, model year A (2010), Georgetown or Tsutsumi.
@@ -47,4 +56,17 @@ struct VehicleProfile {
             }
         },
         requests: { VehicleRequests.camry(features: $0) })
+
+    func coldTireKPa(_ psi: Int?) -> Double? {
+        guard let psi, coldTirePressuresPSI.contains(psi) else { return nil }
+        return Double(psi) * 6.894757
+    }
+
+    func alerts(_ choices: AlertPreferences, coldTirePSI: Int?) -> AlertSettings {
+        AlertSettings(
+            fuelPercent: choices.lowFuel ? lowFuelPercent : nil,
+            checkEngine: choices.checkEngine,
+            coolantCelsius: choices.highCoolant ? highCoolantCelsius : nil,
+            pressureKPa: choices.lowPressure ? coldTireKPa(coldTirePSI) : nil)
+    }
 }

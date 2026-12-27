@@ -123,6 +123,8 @@ struct VehicleIdentityTests {
             }
             for t in stride(from: 0, through: 600, by: 3) { drive(t) }
             let record = try #require(session.savedVehicle)
+            session.preferences.alerts.lowPressure = true
+            session.setColdTirePSI(30, for: record)
             record.tireOrder = [3, 1, 4, 2]
             #expect(record.distance > 0)
             #expect(record.fuel > 0)
@@ -141,6 +143,8 @@ struct VehicleIdentityTests {
         #expect(reopened.history.vehicles.count == 1)
         let saved = try #require(reopened.savedVehicle)
         #expect(saved.suffix == "0000")
+        #expect(saved.coldTirePSI == 30)
+        #expect(reopened.alerts.pressureKPa != nil)
         #expect(saved.tireOrder == [3, 1, 4, 2])
         #expect(abs(saved.distance - 22.5) < 0.0001)
         #expect(abs(saved.fuel - 1.5) < 0.0001)
@@ -155,7 +159,11 @@ struct VehicleIdentityTests {
             .environment(\.horizontalSizeClass, .compact)
         try SessionTests.capture(
             details, name: "VehicleHistory", size: CGSize(width: 350, height: 700))
+        try SessionTests.capture(
+            AlertsView().environment(reopened), name: "VehicleAlerts",
+            size: CGSize(width: 350, height: 700))
         reopened.forgetVehicle(saved)
+        #expect(reopened.alerts.pressureKPa == nil)
         #expect(reopened.history.vehicles.isEmpty)
         #expect(reopened.rangeBasis == .rated)
         reopened.stop()
@@ -196,10 +204,20 @@ struct VehicleIdentityTests {
         session.stop()
         try await connect(session, vin: TestECU.kentucky)
         let first = try #require(session.savedVehicle)
+        session.preferences.alerts.lowPressure = true
+        session.setColdTirePSI(32, for: first)
+        #expect(session.alerts.pressureKPa != nil)
         session.selectVehicle(.generic)
+        #expect(session.alerts.pressureKPa == nil)
         session.stop()
         try await connect(session, vin: TestECU.japan)
         let second = try #require(session.savedVehicle)
+        #expect(session.alerts.pressureKPa == nil)
+        session.setColdTirePSI(30, for: second)
+        first.notifiedAlerts = ["engine", "pressure"]
+        session.setColdTirePSI(nil, for: first)
+        #expect(first.notifiedAlerts == ["engine"])
+        #expect(session.alerts.pressureKPa != nil)
         #expect(second.suffix == first.suffix)
         #expect(second.key != first.key)
         #expect(session.vehicle == .camry)
@@ -210,6 +228,9 @@ struct VehicleIdentityTests {
         #expect(second.distance > 0)
         let distance = second.distance
         session.select(.simulation)
+        session.setColdTirePSI(32, for: second)
+        #expect(second.coldTirePSI == 30)
+        #expect(session.alerts.pressureKPa == nil)
         #expect(session.savedVehicle == nil)
         #expect(session.identity.vin == nil)
         session.sampleSimulation(seconds: 2, at: Date.now.addingTimeInterval(2))

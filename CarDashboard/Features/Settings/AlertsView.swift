@@ -10,7 +10,7 @@ struct AlertsView: View {
 
     var body: some View {
         @Bindable var session = session
-        let units = session.units
+        let profile = session.vehicle.profile
         Form {
             Section {
                 if status == .notDetermined {
@@ -30,53 +30,46 @@ struct AlertsView: View {
                         }
                     }
                 }
-                Picker(selection: $session.preferences.alerts.fuelPercent) {
-                    Text("Off").tag(nil as Int?)
-                    ForEach([5, 10, 15, 20, 25], id: \.self) { level in
-                        Text("\(level)%").tag(Optional(level))
-                    }
-                } label: {
-                    Label("Low Fuel", systemImage: "fuelpump")
+                Toggle(isOn: $session.preferences.alerts.lowFuel) {
+                    alertLabel(
+                        "Low Fuel", symbol: "fuelpump",
+                        detail: profile.lowFuelPercent.map { "\($0)% or less" })
                 }
                 Toggle(isOn: $session.preferences.alerts.checkEngine) {
-                    Label("Check Engine", systemImage: VehicleWarning.engine.symbol)
+                    alertLabel(
+                        "Check Engine", symbol: VehicleWarning.engine.symbol,
+                        detail: "When the car reports the light is on")
+                }
+                Toggle(isOn: $session.preferences.alerts.highCoolant) {
+                    alertLabel(
+                        "High Coolant Temperature", symbol: Metric.coolant.symbol,
+                        detail: profile.highCoolantCelsius.map { degrees in
+                            let limit = Metric.coolant.format(
+                                Double(degrees), session.units, includingUnit: true)
+                            return "Early warning at \(limit) or above"
+                        })
+                }
+                Toggle(isOn: $session.preferences.alerts.lowPressure) {
+                    alertLabel(
+                        "Low Tire Pressure", symbol: Metric.tirePressure.symbol,
+                        detail: pressureDetail)
                 }
             } footer: {
                 Text(
-                    "Choose alerts for real connections. Notifications require permission. Low fuel triggers at or below the selected level."
+                    "Your choices apply to real connections. Limits follow the vehicle profile. Notifications require permission."
                 )
             }
 
-            Section {
-                Picker(selection: $session.preferences.alerts.coolantCelsius) {
-                    Text("Off").tag(nil as Int?)
-                    ForEach(90...125, id: \.self) { degrees in
-                        Text(Metric.coolant.format(Double(degrees), units, includingUnit: true))
-                            .tag(Optional(degrees))
+            if session.source == .obd {
+                Section {
+                    NavigationLink("Vehicle Information") {
+                        VehicleInformationView()
                     }
-                } label: {
-                    Label("High Coolant Temperature", systemImage: Metric.coolant.symbol)
+                } footer: {
+                    Text(
+                        "Confirm the cold pressure on the driver’s door label for each saved car. Tire alerts use parked scans only."
+                    )
                 }
-                .pickerStyle(.navigationLink)
-            } footer: {
-                Text("Choose a temperature for your vehicle. The alert triggers at or above it.")
-            }
-
-            Section {
-                Picker(selection: $session.preferences.alerts.pressureKPa) {
-                    Text("Off").tag(nil as Double?)
-                    ForEach(pressureOptions, id: \.self) { pressure in
-                        Text(Metric.tirePressure.format(pressure, units, includingUnit: true))
-                            .tag(Optional(pressure))
-                    }
-                } label: {
-                    Label("Low Tire Pressure", systemImage: Metric.tirePressure.symbol)
-                }
-                .pickerStyle(.navigationLink)
-            } footer: {
-                Text(
-                    "Use the cold pressure on your driver’s door placard as a reference. Alerts use the lowest available reading from a parked scan. Tires aren’t monitored continuously."
-                )
             }
 
             Section {
@@ -99,15 +92,30 @@ struct AlertsView: View {
         }
     }
 
-    private var pressureOptions: [Double] {
-        var values =
-            session.units.usesPSI
-            ? (15...50).map { Double($0) * 6.894757 }
-            : (20...70).map { Double($0 * 5) }
-        if let saved = session.preferences.alerts.pressureKPa, !values.contains(saved) {
-            values.append(saved)
+    private var pressureDetail: String? {
+        let profile = session.vehicle.profile
+        guard !profile.coldTirePressuresPSI.isEmpty else { return nil }
+        guard session.source == .obd else { return "Requires a saved vehicle" }
+        guard session.offers(.tirePressure) else { return "Tire scans unavailable" }
+        guard let saved = session.savedVehicle else { return "Requires a verified VIN" }
+        guard let limit = profile.coldTireKPa(saved.coldTirePSI) else {
+            return "Confirm cold pressure in Vehicle Information"
         }
-        return values.sorted()
+        let pressure = Metric.tirePressure.format(limit, session.units, includingUnit: true)
+        return "Below \(pressure) when parked"
+    }
+
+    private func alertLabel(_ title: String, symbol: String, detail: String?) -> some View {
+        Label {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title)
+                Text(detail ?? "Requires a supported vehicle profile")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
+        } icon: {
+            Image(systemName: symbol)
+        }
     }
 
     private func refresh() async {

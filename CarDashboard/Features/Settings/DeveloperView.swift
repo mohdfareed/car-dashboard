@@ -47,6 +47,7 @@ struct DeveloperView: View {
                     )
                 }
             }
+            OdometerSection()
             if recorder.active != nil { CoverageSection(report: recorder.report) }
             if !recorder.files.isEmpty {
                 Section {
@@ -84,6 +85,62 @@ struct DeveloperView: View {
         .navigationTitle("Developer")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear { recorder.refresh() }
+    }
+}
+
+private struct OdometerSection: View {
+    @Environment(VehicleSession.self) private var session
+
+    var body: some View {
+        Section {
+            switch session.odometerTest {
+            case .requested, .reading:
+                HStack {
+                    ProgressView()
+                    Text("Checking odometer…")
+                }
+            default:
+                Button("Test Odometer", systemImage: "gauge.with.needle") {
+                    session.requestOdometerTest()
+                }
+                .disabled(!session.canTestOdometer)
+            }
+            if case .finished(let readings) = session.odometerTest {
+                LabeledContent("Standard OBD", value: display(readings.standard))
+                LabeledContent("Toyota", value: display(readings.manufacturer))
+                LabeledContent("CAN 611", value: display(readings.broadcast))
+            }
+        } header: {
+            Text("Odometer")
+        } footer: {
+            switch session.odometerTest {
+            case .finished:
+                Text(
+                    "Unverified readings. Compare with the dash now and again after a trip. Mileage is not saved."
+                )
+            case .parkRequired:
+                Text("Couldn’t confirm a stop in Park. Stay parked and retry.")
+            default:
+                Text(
+                    "Connect the CX to the Camry, shift to Park and stay parked. This read-only test briefly pauses other readings."
+                )
+            }
+        }
+        .privacySensitive()
+    }
+
+    private func display(_ result: OdometerReadings.Result) -> String {
+        switch result {
+        case .notAdvertised: return "Not advertised"
+        case .unavailable: return "No reading"
+        case .unrecognized: return "Unrecognized"
+        case .unknownUnit(let count): return "\(count.formatted()) · unit unknown"
+        case .miles(let miles): return "\(miles.formatted()) mi"
+        case .kilometers(let km):
+            let distance = session.units.distance == .miles ? km / 1.609344 : km
+            let value = distance.formatted(.number.precision(.fractionLength(0...1)))
+            return "\(value) \(Metric.tripDistance.unit(session.units))"
+        }
     }
 }
 

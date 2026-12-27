@@ -67,6 +67,15 @@ struct OBDReader {
         return OBD.data(OBD.messages(reply)[ecu], pid: pid)
     }
 
+    func standardOdometer() async throws -> OdometerReadings.Result {
+        guard supported.contains(0xA6) else { return .notAdvertised }
+        guard let bytes = try await current(0xA6) else { return .unavailable }
+        guard bytes.count == 4 else { return .unrecognized }
+        let tenths = bytes.reduce(UInt32(0)) { ($0 << 8) | UInt32($1) }
+        guard tenths != .max else { return .unrecognized }
+        return .kilometers(Double(tenths) / 10)
+    }
+
     // Service 02, frame 0. Never substitute live readings for missing captured values.
     func freezeFrame() async throws -> FreezeFrame? {
         func data(_ pid: UInt8) async throws -> [UInt8]? {

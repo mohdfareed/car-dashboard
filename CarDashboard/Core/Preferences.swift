@@ -61,9 +61,9 @@ struct Preferences: Codable {
     var keepAwake = false
     private var backgroundConnection: Bool?
     var drive = Drive.city
-    private var alertSettings: AlertSettings?
-    var alerts: AlertSettings {
-        get { alertSettings ?? AlertSettings() }
+    private var alertSettings: AlertPreferences?
+    var alerts: AlertPreferences {
+        get { alertSettings ?? AlertPreferences() }
         set { alertSettings = newValue }
     }
 
