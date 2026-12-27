@@ -17,6 +17,7 @@ plutil -insert method -string app-store-connect "$options"
 plutil -insert destination -string upload "$options"
 plutil -insert teamID -string "${team:?}" "$options"
 plutil -insert signingStyle -string automatic "$options"
+plutil -insert manageAppVersionAndBuildNumber -bool YES "$options"
 plutil -insert testFlightInternalTestingOnly -bool YES "$options"
 
 xcodebuild -exportArchive -archivePath build/CarDashboard.xcarchive \

@@ -86,7 +86,9 @@ commit. A PR result or a manually run verification doesn't qualify.
 
 `fastlane archive` builds an unsigned Release archive. `fastlane upload`
 uses Xcode cloud signing and uploads an internal-only build. Xcode manages
-the build number during upload. Check processing and distribution in
+the build number during upload, incrementing it when needed. Change
+`MARKETING_VERSION` in [App.xcconfig](CarDashboard/App.xcconfig) only for a
+new release version. Check processing and distribution in
 App Store Connect before confirming installation in TestFlight.
 
 ### App icon
