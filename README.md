@@ -125,7 +125,7 @@ See [OBDb’s request to get in touch before launch](https://github.com/OBDb/Toy
 
 **Dependencies:**
 
-- Xcode 27.3 with the iOS Simulator runtime
+- Xcode 27.3 with the iOS 27.3 Simulator runtime for iPhone Duo
 - typos for spelling checks (`brew install typos-cli`)
 - xcode-build-server v1.3.0 (optional, `brew install xcode-build-server`)
 - Fastlane 2.243.0 (optional, `brew install fastlane`)
@@ -169,10 +169,10 @@ requires a physical iPhone and CX.
 ### Continuous integration
 
 [Continuous Integration](.github/workflows/verify.yml) runs `fastlane check`
-and `fastlane test` on pull requests and pushes to `main`. Xcode 27.3 uses
-the newest available iPhone Duo on the runner. If no Duo exists, `simctl`
-creates one with the newest compatible installed runtime. Test artifacts
-are kept for seven days.
+and `fastlane test` on pull requests and pushes to `main`. CI uses Xcode 27.3
+and an iOS 27.3 iPhone Duo for folded and unfolded layout tests. It reuses
+the installed runtime or downloads it when missing. Test artifacts are kept
+for seven days.
 
 The [main branch ruleset](.github/main.ruleset.json) requires the GitHub
 Actions check `iOS verification` with a bypass for the maintainer. GitHub
@@ -194,9 +194,12 @@ doesn't qualify.
 2. Create an internal TestFlight group with automatic distribution and add
    testers. Complete any required export compliance questions.
 3. In GitHub, restrict the `testflight` environment to the `main` branch.
-   Add an App Store Connect team API key with cloud signing and upload access
-   as environment secrets `ASC_KEY_ID`, `ASC_ISSUER_ID` and `ASC_PRIVATE_KEY`
-   (the full multiline contents of the downloaded .p8 file).
+   Create a dedicated [App Store Connect team API key](https://developer.apple.com/help/app-store-connect/get-started/app-store-connect-api/)
+   with **Admin** access for [Xcode cloud signing](https://developer.apple.com/videos/play/wwdc2021/10204/).
+   App Manager can upload builds but lacks the signing permission this workflow
+   needs. Team keys cover every app on the team. Store `ASC_KEY_ID`,
+   `ASC_ISSUER_ID` and `ASC_PRIVATE_KEY` (the full multiline `.p8` contents)
+   only in the `testflight` environment.
 
 `fastlane archive` uses a local ad hoc signature to carry the app and widget
 permissions through export without a developer certificate. `fastlane upload`

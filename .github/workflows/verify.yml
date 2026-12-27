@@ -31,18 +31,26 @@ jobs:
       - name: Select iPhone Duo
         shell: bash
         run: |
+          # The 27.2 Duo rejects XCUIAutomation's hinge controls.
+          version=27.3
           type=com.apple.CoreSimulator.SimDeviceType.iPhone-Duo
-          # Prefer the newest installed Duo. A single iOS version can have multiple runtimes.
-          udid=$(xcrun simctl list -j | jq -r --arg type "$type" '
-            .devices as $devices
-            | .runtimes | sort_by(.version | split(".") | map(tonumber))
-            | first(reverse[] | select(.isAvailable) | $devices[.identifier][]?
-                    | select(.isAvailable and .deviceTypeIdentifier == $type) | .udid) // empty')
-          if [[ -z "$udid" ]]; then
-            # With no runtime argument, simctl chooses the newest compatible one.
-            udid=$(xcrun simctl create 'CI Duo' "$type")
+          duo_runtime() {
+            xcrun simctl list runtimes available -j | jq -r --arg version "$version" --arg type "$type" '
+              first(.runtimes[] | select(.version == $version and
+                any(.supportedDeviceTypes[]?; .identifier == $type)) | .identifier) // empty'
+          }
+          runtime=$(duo_runtime)
+          if [[ -z "$runtime" ]]; then
+            xcodebuild -downloadPlatform iOS -buildVersion "$version"
+            runtime=$(duo_runtime)
+            [[ -n "$runtime" ]] || { echo "::error::No iOS $version runtime supports iPhone Duo"; exit 1; }
           fi
-          echo "Selected iPhone Duo $udid"
+          udid=$(xcrun simctl list devices available -j | jq -r --arg runtime "$runtime" --arg type "$type" '
+            first(.devices[$runtime][]? | select(.deviceTypeIdentifier == $type) | .udid) // empty')
+          if [[ -z "$udid" ]]; then
+            udid=$(xcrun simctl create 'CI Duo' "$type" "$runtime")
+          fi
+          echo "Selected iPhone Duo $udid (iOS $version)"
           echo "TEST_DESTINATION=platform=iOS Simulator,id=$udid" >> "$GITHUB_ENV"
 
       - name: Build and test
