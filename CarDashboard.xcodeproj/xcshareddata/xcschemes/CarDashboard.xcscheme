@@ -9,11 +9,12 @@
    </BuildAction>
    <TestAction buildConfiguration="Debug" selectedDebuggerIdentifier="Xcode.DebuggerFoundation.Debugger.LLDB" selectedLauncherIdentifier="Xcode.DebuggerFoundation.Launcher.LLDB" shouldUseLaunchSchemeArgsEnv="YES">
       <Testables>
-         <TestableReference skipped="NO">
-            <BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="003BAD2930E0CEAD0017EFAD" BuildableName="CarDashboardTests.xctest" BlueprintName="CarDashboardTests" ReferencedContainer="container:CarDashboard.xcodeproj"/>
-         </TestableReference>
+         <!-- Launch UI automation before the unit-test host can leave a stale app PID. -->
          <TestableReference skipped="NO">
             <BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="003BAD3330E0CEAD0017EFAD" BuildableName="CarDashboardUITests.xctest" BlueprintName="CarDashboardUITests" ReferencedContainer="container:CarDashboard.xcodeproj"/>
+         </TestableReference>
+         <TestableReference skipped="NO">
+            <BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="003BAD2930E0CEAD0017EFAD" BuildableName="CarDashboardTests.xctest" BlueprintName="CarDashboardTests" ReferencedContainer="container:CarDashboard.xcodeproj"/>
          </TestableReference>
       </Testables>
    </TestAction>
