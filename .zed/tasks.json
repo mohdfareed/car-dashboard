@@ -1,0 +1,19 @@
+[
+  {
+    "label": "Build",
+    "command": "Scripts/build.sh"
+  },
+  {
+    "label": "Run",
+    "command": "Scripts/run.sh"
+  },
+  {
+    "label": "Run on iPhone Duo",
+    "command": "Scripts/run.sh",
+    "args": ["iPhone Duo"]
+  },
+  {
+    "label": "Open in Xcode",
+    "command": "open CarDashboard.xcodeproj"
+  }
+]

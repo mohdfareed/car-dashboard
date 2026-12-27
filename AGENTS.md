@@ -18,6 +18,8 @@ Check the source and project settings before assuming a design is implemented.
   per-user Xcode settings.
 - Set the minimum iOS version, marketing version and build number in
   [App.xcconfig](App.xcconfig). All three targets inherit these settings.
+- Use the [development commands](README.md#development) from the repository
+  root. Keep Zed tasks thin and share the scripts with terminal users.
 - Handle connections and signal decoding in each data source. Give SwiftUI
   views a common model so they stay independent of the adapter.
 - Keep diagnostics read-only unless explicitly asked to change vehicle state.

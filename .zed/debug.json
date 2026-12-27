@@ -1,0 +1,9 @@
+[
+  {
+    "label": "Debug App",
+    "adapter": "Swift",
+    "build": { "command": "Scripts/run.sh", "args": ["--debug"] },
+    "request": "attach",
+    "attachCommands": ["command source CarDashboard.xcodeproj/xcuserdata/attach.lldb"],
+  },
+]

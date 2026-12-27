@@ -4,5 +4,5 @@
 # Xcode
 xcuserdata/
 
-# Swift Package Manager
-.build/
+# SourceKit
+/buildServer.json
