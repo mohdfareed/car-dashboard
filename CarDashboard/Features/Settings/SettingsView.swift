@@ -148,6 +148,20 @@ private struct AboutView: View {
                                 "Car Dashboard uses Apple system frameworks, including SwiftUI, Charts and Core Bluetooth. No third-party libraries are bundled."
                             )
                         }
+                        Section("Vehicle data") {
+                            Text(
+                                "Toyota signal definitions adapted from the [OBDb](https://github.com/OBDb) by OBDb contributors. The selected definitions and their Swift adaptations are licensed under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)."
+                            )
+                            Link(
+                                "Camry signal definitions",
+                                destination: URL(
+                                    string:
+                                        "https://github.com/OBDb/Toyota-Camry/blob/ec3122d30aaaf34ec173dda20a03ff37bdb50b76/signalsets/v3/default.json"
+                                )!)
+                            Link(
+                                "Toyota tire pressure reference",
+                                destination: URL(string: "https://www.scangauge.com/toyota-tpms/")!)
+                        }
                         Section("Trademarks") {
                             Text(
                                 "Toyota and Camry are trademarks of Toyota Motor Corporation. OBDLink is a trademark of OBD Solutions. This independent app is not affiliated with either company."

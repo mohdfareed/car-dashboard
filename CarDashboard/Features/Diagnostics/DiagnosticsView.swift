@@ -1,17 +1,18 @@
 import SwiftUI
 
-struct AllReadings: View {
+struct DiagnosticsView: View {
     @Environment(VehicleSession.self) private var session
     @State private var search = ""
     @State private var supportedOnly = true
 
     private var results: [Metric] {
         Metric.allCases.filter { metric in
-            (!metric.isCalculated || session.supported.contains(metric))
-                && (!supportedOnly || session.state != .live || session.supported.contains(metric))
+            (!metric.isToyota || session.vehicle == .camry)
+                && (!metric.isCalculated || session.supported.contains(metric))
+                && (!supportedOnly || session.state != .live || session.supported.contains(metric)
+                    || metric == .tirePressure)
                 && (search.isEmpty || metric.name.localizedCaseInsensitiveContains(search)
                     || metric.definition.category.rawValue.localizedCaseInsensitiveContains(search)
-                    || metric.pidText.localizedCaseInsensitiveContains(search)
                     || metric.unit(session.preferences.units).localizedCaseInsensitiveContains(
                         search))
         }
@@ -19,22 +20,30 @@ struct AllReadings: View {
 
     var body: some View {
         let readings = results
+        let showWarnings =
+            session.vehicle == .camry
+            && (search.isEmpty
+                || "Warning lights ABS brake slip traction control airbags SRS"
+                    .localizedCaseInsensitiveContains(search))
         let extra = session.additional.filter {
             search.isEmpty || $0.name.localizedCaseInsensitiveContains(search)
-                || $0.request.localizedCaseInsensitiveContains(search)
         }
         NavigationStack {
             List {
                 if search.isEmpty {
                     Section {
                         NavigationLink {
-                            DiagnosticView()
+                            TroubleCodesView()
                         } label: {
                             HStack {
-                                Label("Trouble Codes", systemImage: "engine.combustion.fill")
-                                    .foregroundStyle(
-                                        session.diagnostics.readiness?.checkEngine == true
-                                            ? Color.orange : .primary)
+                                Label {
+                                    Text("Trouble Codes")
+                                } icon: {
+                                    Image(systemName: "engine.combustion.fill")
+                                        .foregroundStyle(
+                                            session.diagnostics.readiness?.checkEngine == true
+                                                ? Color.orange : .accentColor)
+                                }
                                 Spacer()
                                 if let count = session.diagnostics.codeCount {
                                     AnimatedValue(count.formatted(), value: Double(count))
@@ -48,6 +57,7 @@ struct AllReadings: View {
                         } label: {
                             Label("Emissions Readiness", systemImage: "checklist")
                         }
+                        .accessibilityIdentifier("emissionsReadiness")
                     } header: {
                         SourceLabel().textCase(nil)
                     } footer: {
@@ -64,7 +74,7 @@ struct AllReadings: View {
                 }
                 ForEach(Category.allCases, id: \.self) { category in
                     let metrics = readings.filter { $0.definition.category == category }
-                    if !metrics.isEmpty {
+                    if !metrics.isEmpty || (category == .toyota && showWarnings) {
                         Section(category.rawValue) {
                             ForEach(metrics) { metric in
                                 NavigationLink {
@@ -74,39 +84,38 @@ struct AllReadings: View {
                                 }
                                 .accessibilityIdentifier("reading.\(metric.rawValue)")
                             }
+                            if category == .toyota && showWarnings {
+                                NavigationLink {
+                                    WarningLightsView()
+                                } label: {
+                                    Label {
+                                        Text("Warning Lights")
+                                    } icon: {
+                                        Image(systemName: "exclamationmark.triangle.fill")
+                                            .foregroundStyle(
+                                                session.warningLights?.active == true
+                                                    ? Color.orange : .accentColor)
+                                    }
+                                }
+                                .accessibilityIdentifier("warningLights")
+                            }
                         }
                     }
                 }
                 if !extra.isEmpty {
-                    Section {
+                    Section("Other Readings") {
                         ForEach(extra) { parameter in
-                            VStack(alignment: .leading, spacing: 4) {
-                                HStack(alignment: .firstTextBaseline) {
-                                    Text(parameter.name)
-                                    Spacer()
-                                    Text(parameter.request)
-                                        .font(.caption.monospaced())
-                                        .foregroundStyle(.secondary)
-                                }
-                                Text(parameter.value ?? "—")
-                                    .foregroundStyle(.secondary)
-                                    .textSelection(.enabled)
-                            }
-                            .accessibilityElement(children: .combine)
+                            LabeledContent(parameter.name, value: parameter.value ?? "—")
                         }
-                    } header: {
-                        Text("Other Parameters")
-                    } footer: {
-                        Text("Parameters without a decoder show the response bytes in hexadecimal.")
                     }
                 }
             }
-            .navigationTitle("All")
-            .onAppear { session.showingAll = true }
-            .onDisappear { session.showingAll = false }
-            .searchable(text: $search, prompt: "Search readings or PIDs")
+            .navigationTitle("Diagnostics")
+            .onAppear { session.showingDiagnostics = true }
+            .onDisappear { session.showingDiagnostics = false }
+            .searchable(text: $search, prompt: "Search readings")
             .overlay {
-                if readings.isEmpty && extra.isEmpty && !search.isEmpty {
+                if readings.isEmpty && extra.isEmpty && !showWarnings && !search.isEmpty {
                     ContentUnavailableView.search(text: search)
                 }
             }
@@ -129,10 +138,20 @@ private struct ReadingRow: View {
         let units = session.preferences.units
         let value = session.readings[metric]?.value
         LabeledContent {
-            AnimatedValue(metric.format(value, units, includingUnit: true), value: value)
-                .monospacedDigit()
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
+            if metric == .gear {
+                Text(session.gear?.name ?? "—")
+            } else if metric == .tirePressure {
+                if let tires = session.tires {
+                    Text(.currentDate, format: .reference(to: tires.date, maxFieldCount: 1))
+                } else {
+                    Text(session.tireScan == .reading ? "Reading…" : "—")
+                }
+            } else {
+                AnimatedValue(metric.format(value, units, includingUnit: true), value: value)
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+            }
         } label: {
             Label {
                 VStack(alignment: .leading) {
@@ -145,12 +164,5 @@ private struct ReadingRow: View {
                 Image(systemName: metric.symbol)
             }
         }
-    }
-}
-
-extension Metric {
-    var pidText: String {
-        guard let pid = OBD.parameters.first(where: { $0.metric == self })?.pid else { return "" }
-        return OBD.Request.current(pid).text
     }
 }

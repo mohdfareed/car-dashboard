@@ -121,6 +121,16 @@ struct OBDTests {
             }
             #expect(sample.contains(.rpm))
             #expect(sample.contains(.speed))
+            #expect(sample.contains(.fuelRate))
+        }
+        var camry = PollSchedule(OBD.parameters.filter { $0.metric != .fuelRate })
+        for _ in 0..<4 {
+            let sample = (0..<6).compactMap { _ in
+                camry.next(widgets: Metric.allCases, detail: .coolant)?.metric
+            }
+            #expect(sample.contains(.coolant))
+            #expect(sample.contains(.speed))
+            #expect(sample.contains(.airFlow))
         }
     }
 
@@ -136,12 +146,14 @@ struct OBDTests {
             }
         }
         try await reader.prepare()
-        #expect(reader.additionalPIDs == [0x03, 0x13, 0x1C, 0x51, 0x61])
-        #expect(AdditionalParameter(0x51, bytes: [1]).value == "Gasoline")
-        #expect(AdditionalParameter(0x03, bytes: [2, 0]).value == "Closed loop")
-        #expect(AdditionalParameter(0x13, bytes: [0x33]).value == "B1S1 · B1S2 · B2S1 · B2S2")
-        #expect(AdditionalParameter(0x61, bytes: [0x0A, 0xB0]).value == "0A B0")
-        #expect(AdditionalParameter(0x61, bytes: []).value == nil)
+        #expect(reader.additionalParameters.map(\.id) == [0x03, 0x13, 0x1C, 0x51])
+        var fuel = try #require(AdditionalParameter(0x51, bytes: [1]))
+        #expect(fuel.value == "Gasoline")
+        fuel.record([0xFF])
+        #expect(fuel.value == nil)
+        #expect(AdditionalParameter(0x03, bytes: [2, 0])?.value == "Closed loop")
+        #expect(AdditionalParameter(0x13, bytes: [0x33])?.value == "B1S1 · B1S2 · B2S1 · B2S2")
+        #expect(AdditionalParameter(0x61, bytes: [0x0A, 0xB0]) == nil)
     }
 }
 

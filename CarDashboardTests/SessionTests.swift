@@ -11,7 +11,8 @@ struct SessionTests {
         for drive in Drive.allCases {
             let first = drive.readings(seconds: 0)
             let later = drive.readings(seconds: 25)
-            #expect(Set(first.keys) == Set(Metric.sensors))
+            // The session derives tank level from actual simulated fuel consumption.
+            #expect(Set(first.keys).union([.fuel]) == Set(Metric.sensors))
             #expect(first[.rpm] != later[.rpm])
             #expect(first.values.allSatisfy { $0.isFinite })
         }
@@ -59,12 +60,13 @@ struct SessionTests {
 
     @Test func liveSessionReadsUntilEngineStopsReplying() async throws {
         let session = VehicleSession(source: .obd)
-        session.showingAll = true
+        session.showingDiagnostics = true
         defer { session.stop() }
         var speedRequests = 0
         let reader = OBDReader { request in
             switch request {
             case .setup: return "OK"
+            case .information(.supported): return "NO DATA"
             case .current(0): return "7E8 06 41 00 A0 08 00 00"
             case .current(0x0D):
                 speedRequests += 1
@@ -74,13 +76,13 @@ struct SessionTests {
                     #expect(session.readings[.rpm] == nil)
                     #expect(session.additional.first?.value == "Closed loop")
                     #expect(session.diagnostics.codes[.stored] == ["P0420"])
-                    session.showingAll = false
+                    session.showingDiagnostics = false
                     #expect(session.additional.first?.value == nil)
                 }
                 return speedRequests <= 3 ? "7E8 03 41 0D 2A" : "NO DATA"
             case .current(1): return "7E8 06 41 01 81 07 00 00"
             case .current(3):
-                #expect(session.showingAll)
+                #expect(session.showingDiagnostics)
                 return "7E8 04 41 03 02 00"
             case .codes(.stored): return "7E8 04 43 01 04 20"
             case .codes: return "NO DATA"
@@ -90,6 +92,22 @@ struct SessionTests {
         await #expect(throws: ConnectionIssue.noReply) { try await session.poll(using: reader) }
         #expect(speedRequests == 9)
         #expect(session.readings[.speed]?.value == nil)
+    }
+
+    @Test func ignitionLossOnlyRetriesOnceUntilTheNextSession() {
+        let session = VehicleSession()
+        defer { session.stop() }
+        session.adapter.onFailure?(.noReply)
+        #expect(session.retryScheduled)
+        #expect(!session.canRetryConnection)
+        session.adapter.onFailure?(.ignition)
+        #expect(!session.retryScheduled)
+        #expect(session.canRetryConnection)
+        session.scanForAdapters()
+        session.adapter.onFailure?(.timeout)
+        #expect(session.retryScheduled)
+        session.suspend()
+        #expect(!session.retryScheduled)
     }
 
     @Test func sampleHistoryIsBounded() {
@@ -162,6 +180,7 @@ extension SessionTests {
             #expect(preview.name == "Simulation")
             #expect(preview.fuelPercent == fuel)
             #expect(preview.checkEngine == true)
+            #expect(preview.tires?.wheels?.count == 4)
         #else
             #expect(VehicleSnapshot.forWidget(from: url) == nil)
         #endif
@@ -187,6 +206,7 @@ extension SessionTests {
         let reader = OBDReader { request in
             switch request {
             case .setup: return "OK"
+            case .information(.supported): return "NO DATA"
             case .current(0): return "7E8 06 41 00 80 08 00 00"
             case .current(0x0D):
                 count += 1
@@ -224,17 +244,33 @@ extension SessionTests {
         for (metric, value) in Drive.highway.readings(seconds: 12) {
             session.readings[metric]?.record(value)
         }
+        try capture(session, name: "Narrow-Dark", width: 350)
+        session.preferences.widgets = [
+            .gauge(.speed), .gear, .tires, .gauge(.fuel), .gauge(.transmissionTemperature),
+        ]
+        try capture(session, name: "Narrow-Tiles", width: 350)
+        session.preferences.widgets = [
+            .tires, .gear, .gauge(.speed), .gauge(.rpm), .gauge(.transmissionTemperature),
+        ]
+        session.setSimulatedWarnings(true)
+        try capture(session, name: "Wide-Tiles", width: 800)
+    }
+
+    private func capture(_ session: VehicleSession, name: String, width: CGFloat) throws {
         let view = Dashboard()
             .environment(session)
-            .environment(\.horizontalSizeClass, .compact)
+            .environment(\.horizontalSizeClass, width > 680 ? .regular : .compact)
             .environment(\.colorScheme, .dark)
+        try Self.capture(view, name: name, size: CGSize(width: width, height: 600))
+    }
+
+    static func capture(_ view: some View, name: String, size: CGSize) throws {
         // A hosted view draws the scrollable gauges that ImageRenderer omits.
         let host = UIHostingController(rootView: view)
         let windows = UIApplication.shared.connectedScenes.compactMap {
             ($0 as? UIWindowScene)?.keyWindow
         }
         let window = try #require(windows.first)
-        let size = CGSize(width: 350, height: 600)
         host.safeAreaRegions = []
         host.view.frame = CGRect(origin: .zero, size: size)
         window.addSubview(host.view)
@@ -247,7 +283,7 @@ extension SessionTests {
             let complete = host.view.drawHierarchy(in: host.view.bounds, afterScreenUpdates: true)
             #expect(complete)
         }
-        Attachment.record(try #require(image.pngData()), named: "Narrow-Dark.png")
+        Attachment.record(try #require(image.pngData()), named: "\(name).png")
     }
 
     @Test func homeScreenWidgetLayouts() throws {
@@ -260,21 +296,43 @@ extension SessionTests {
             range: nil, distance: "12.4", distanceUnit: "mi", economy: "≈24.3 mpg",
             voltage: "13.9 V", checkEngine: true)
         let large = CGSize(width: 330, height: 345)
+        var mapped = sample
+        mapped.tires = Drive.tires(at: .now.addingTimeInterval(-1_800))
+        var numbered = mapped
+        numbered.tires?.order = nil
+        #expect(numbered.tires?.summary(psi: false).contains("Sensor 1 228 kPa") == true)
+        #expect(mapped.tires?.summary(psi: true).contains("Front left 33 psi") == true)
+        #expect(numbered.tires?.wheels == nil)
+        for (name, item, scheme) in [
+            ("Tires", mapped, ColorScheme.light), ("Tires-Dark", mapped, .dark),
+            ("Tires-Unassigned", numbered, .light), ("Tires-Unavailable", limited, .dark),
+        ] {
+            try render(TireOverview(snapshot: item), name, scheme, large)
+        }
+        try render(
+            TireOverview(snapshot: mapped).environment(\.layoutDirection, .rightToLeft),
+            "Tires-RTL", .light, large)
         let layouts: [(String, VehicleSnapshot?, ColorScheme, CGSize)] = [
             ("Widget", sample, .light, large), ("Widget-Dark", limited, .dark, large),
             ("Widget-Empty", nil, .light, large),
             ("Widget-Empty-Small", nil, .dark, CGSize(width: 148, height: 148)),
         ]
         for (name, item, scheme, size) in layouts {
-            let view = VehicleOverview(snapshot: item).padding(16)
-                .frame(width: size.width, height: size.height)
-                .background(Color(uiColor: .systemBackground), in: .rect(cornerRadius: 32))
-                .environment(\.colorScheme, scheme)
-            let renderer = ImageRenderer(content: view)
-            renderer.scale = 2
-            let image = try #require(renderer.uiImage)
-            #expect(image.size == size)
-            Attachment.record(try #require(image.pngData()), named: "\(name).png")
+            try render(VehicleOverview(snapshot: item), name, scheme, size)
         }
+    }
+
+    private func render(_ widget: some View, _ name: String, _ scheme: ColorScheme, _ size: CGSize)
+        throws
+    {
+        let view = widget.padding(16)
+            .frame(width: size.width, height: size.height)
+            .background(Color(uiColor: .systemBackground), in: .rect(cornerRadius: 32))
+            .environment(\.colorScheme, scheme)
+        let renderer = ImageRenderer(content: view)
+        renderer.scale = 2
+        let image = try #require(renderer.uiImage)
+        #expect(image.size == size)
+        Attachment.record(try #require(image.pngData()), named: "\(name).png")
     }
 }

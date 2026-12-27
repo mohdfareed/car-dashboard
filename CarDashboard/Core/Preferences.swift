@@ -23,9 +23,14 @@ enum DialColor: String, CaseIterable, Codable {
 enum DashboardWidget: RawRepresentable, Identifiable, Hashable, Codable {
     case gauge(Metric)
     case calculation(Metric)
+    case gear, tires
 
     init(_ metric: Metric) {
-        self = metric.isCalculated ? .calculation(metric) : .gauge(metric)
+        switch metric {
+        case .gear: self = .gear
+        case .tirePressure: self = .tires
+        default: self = metric.isCalculated ? .calculation(metric) : .gauge(metric)
+        }
     }
 
     init?(rawValue: String) {
@@ -36,6 +41,8 @@ enum DashboardWidget: RawRepresentable, Identifiable, Hashable, Codable {
     var metric: Metric {
         switch self {
         case .gauge(let metric), .calculation(let metric): metric
+        case .gear: .gear
+        case .tires: .tirePressure
         }
     }
 

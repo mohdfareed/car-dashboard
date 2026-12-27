@@ -20,6 +20,7 @@ final class CXConnection: NSObject, CBCentralManagerDelegate, CBPeripheralDelega
     private var pending: CheckedContinuation<String, Error>?
     private var buffer = ReplyBuffer()
     private var deadline: Task<Void, Never>?
+    @ObservationIgnored private var nextCommand = ContinuousClock.now
 
     private(set) var devices: [Device] = []
     private(set) var scanning = false
@@ -87,6 +88,8 @@ final class CXConnection: NSObject, CBCentralManagerDelegate, CBPeripheralDelega
     }
 
     func exchange(_ request: OBD.Request) async throws -> String {
+        // Pace every command, including extra diagnostics and multi-request scans.
+        if nextCommand > .now { try await Task.sleep(until: nextCommand, clock: .continuous) }
         try Task.checkCancellation()
         guard let selected, let output, selected.state == .connected, pending == nil else {
             throw ConnectionIssue.interrupted
@@ -96,6 +99,7 @@ final class CXConnection: NSObject, CBCentralManagerDelegate, CBPeripheralDelega
             pending = continuation
             buffer = ReplyBuffer()
             setDeadline(request.timeout, issue: .timeout)
+            nextCommand = .now + .milliseconds(100)
             selected.writeValue(bytes, for: output, type: .withResponse)
         }
     }

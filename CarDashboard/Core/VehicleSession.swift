@@ -1,4 +1,5 @@
 import Foundation
+import SwiftData
 import WidgetKit
 
 enum Source: String {
@@ -16,8 +17,17 @@ enum ConnectionState: String {
 
 @Observable
 final class VehicleSession {
-    var vehicle: Vehicle { source == .simulation ? .camry : preferences.vehicle ?? .generic }
+    let history: VehicleHistory
+    private(set) var identity = VehicleIdentity()
+    private(set) var savedVehicle: SavedVehicle?
+    private var connectedProfile: Vehicle?
+    var vehicle: Vehicle {
+        source == .simulation ? .camry : connectedProfile ?? preferences.vehicle ?? .generic
+    }
+    @ObservationIgnored private var lastCheckpoint = Date.distantPast
     @ObservationIgnored private var trip = Trip()
+    private(set) var estimate = RangeEstimate()
+    var rangeBasis: RangeEstimate.Basis { estimate.basis }
     @ObservationIgnored private let snapshotURL: URL?
     private var previewURL: URL? { VehicleSnapshot.previewFile(for: snapshotURL) }
     @ObservationIgnored private var lastSave: Date?
@@ -28,10 +38,51 @@ final class VehicleSession {
     }
 
     func selectVehicle(_ vehicle: Vehicle) {
-        guard vehicle != self.vehicle else { return }
+        guard source == .obd, vehicle != self.vehicle else { return }
         clearSnapshot()
-        preferences.vehicle = vehicle
+        clearVehicleReadings()
+        if identity.vin != nil {
+            connectedProfile = vehicle
+            savedVehicle?.profile = vehicle.rawValue
+            history.save()
+        } else {
+            preferences.vehicle = vehicle
+            estimate = RangeEstimate()
+        }
         resetTrip()
+    }
+
+    private func identify(_ info: VehicleIdentity) {
+        identity = info
+        savedVehicle = info.vin.flatMap(history.match)
+        // An unfamiliar VIN must never inherit the fallback profile of another car.
+        connectedProfile = info.vin.map { savedVehicle?.vehicle ?? $0.vehicle ?? .generic }
+        estimate = RangeEstimate(
+            distance: savedVehicle?.distance ?? 0, fuel: savedVehicle?.fuel ?? 0)
+        lastCheckpoint = .now
+        if snapshotURL != nil,
+            savedVehicle == nil || defaults.data(forKey: "snapshotVehicle") != savedVehicle?.key
+        {
+            clearSnapshot()
+        }
+    }
+
+    private func saveHistory() {
+        guard source == .obd, let savedVehicle else { return }
+        savedVehicle.distance = estimate.distance
+        savedVehicle.fuel = estimate.fuel
+        history.save()
+    }
+
+    func forgetVehicle(_ saved: SavedVehicle) {
+        if defaults.data(forKey: "snapshotVehicle") == saved.key { clearSnapshot() }
+        if savedVehicle === saved {
+            savedVehicle = nil
+            estimate = RangeEstimate()
+            tires?.order = nil
+            resetTrip()
+        }
+        history.remove(saved)
     }
 
     func resetTrip() {
@@ -45,27 +96,33 @@ final class VehicleSession {
         if supported.contains(.speed) { supported.insert(.tripDistance) }
         if supported.contains(.fuel), vehicle.tankLiters != nil {
             supported.insert(.fuelRemaining)
+            if vehicle.ratedKmPerLiter != nil { supported.insert(.estimatedRange) }
         }
         if supported.contains(.fuelRate) || usesAirFlow {
             supported.formUnion([.tripFuel, .tripCost])
-            if supported.contains(.speed) {
-                supported.insert(.economy)
-                if supported.contains(.fuelRemaining) { supported.insert(.estimatedRange) }
-            }
+            if supported.contains(.speed) { supported.insert(.economy) }
         }
         for metric in supported where metric.isCalculated { readings[metric] = Reading() }
+        if let time = readings[.fuel]?.updatedAt { updateRange(consumed: 0, at: time) }
     }
 
     private func updateTrip(at now: Date = .now) {
         let speed = readings[.speed]?.value
-        let level = readings[.fuel]?.value
         let rate =
             usesAirFlow
             ? Trip.gasolineRate(airFlow: readings[.airFlow]?.value) : readings[.fuelRate]?.value
         let capacity = vehicle.tankLiters
-        let range = trip.sample(speed: speed, rate: rate, level: level, capacity: capacity, at: now)
-        readings[.estimatedRange]?.record(range, at: now)
-        readings[.fuelRemaining]?.record(Trip.remaining(level: level, capacity: capacity), at: now)
+        let previousFuel = trip.fuel
+        estimate.learn(trip.sample(speed: speed, rate: rate, at: now))
+        let used = trip.fuel - previousFuel
+        if state == .simulation, let capacity, let tank = readings[.fuel] {
+            tank.record(max(0, (tank.value ?? 73) - 100 * used / capacity), at: now)
+        }
+        updateRange(consumed: used, at: now)
+        if savedVehicle != nil, now.timeIntervalSince(lastCheckpoint) >= 300 {
+            saveHistory()
+            lastCheckpoint = now
+        }
         readings[.tripDistance]?.record(speed == nil ? nil : trip.distance, at: now)
         readings[.tripFuel]?.record(rate == nil ? nil : trip.fuel, at: now)
         let cost = preferences.pricePerLiter.map { $0 * trip.fuel }
@@ -73,11 +130,23 @@ final class VehicleSession {
         readings[.economy]?.record(speed == nil || rate == nil ? nil : trip.economy, at: now)
     }
 
+    private func updateRange(consumed: Double, at now: Date) {
+        let tank = readings[.fuel]
+        let capacity = vehicle.tankLiters
+        let remaining = Trip.remaining(level: tank?.value, capacity: capacity)
+        readings[.fuelRemaining]?.record(remaining, at: now)
+        let filtered = estimate.updateTank(
+            remaining: remaining, capacity: capacity, measuredAt: tank?.updatedAt,
+            consumed: consumed)
+        let range = estimate.kilometers(remaining: filtered, vehicle: vehicle)
+        readings[.estimatedRange]?.record(range, at: now)
+    }
+
     // Retain the last good sample through the missed replies that signal a disconnect.
-    private func captureSnapshot() {
+    private func captureSnapshot(force: Bool = false) {
         guard snapshotURL != nil, source == .obd, state == .live else { return }
         let date = Date.now
-        if let latestSnapshot, date.timeIntervalSince(latestSnapshot.date) < 1,
+        if !force, let latestSnapshot, date.timeIntervalSince(latestSnapshot.date) < 1,
             latestSnapshot.checkEngine == diagnostics.readiness?.checkEngine
         {
             return
@@ -96,24 +165,30 @@ final class VehicleSession {
         let voltage = formatted(.voltage)
         let fuel = readings[.fuel]?.value
         let light = diagnostics.readiness?.checkEngine
-        guard distance != nil || fuel != nil || voltage != nil || light != nil else { return nil }
+        guard distance != nil || fuel != nil || voltage != nil || light != nil || tires != nil
+        else { return nil }
         return VehicleSnapshot(
             date: date, name: name, fuelPercent: fuel, range: formatted(.estimatedRange),
             distance: distance, distanceUnit: Metric.tripDistance.unit(units),
             economy: formatted(.economy).map {
                 "\(usesAirFlow ? "≈" : "")\($0) \(Metric.economy.unit(units))"
             },
-            voltage: voltage.map { "\($0) V" }, checkEngine: light)
+            voltage: voltage.map { "\($0) V" }, checkEngine: light, tires: tires)
     }
 
     private func saveSnapshot(final: Bool = false) {
-        guard let snapshotURL, let snapshot = latestSnapshot else { return }
+        guard let snapshotURL, var snapshot = latestSnapshot else { return }
         if let lastSave,
             snapshot.date == lastSave || (!final && snapshot.date.timeIntervalSince(lastSave) < 300)
         {
             return
         }
+        if snapshot.tires == nil, vehicle == .camry {
+            // A later engine sample must never make an old pressure reading look current.
+            snapshot.tires = VehicleSnapshot.load(from: snapshotURL)?.tires
+        }
         guard (try? snapshot.save(to: snapshotURL)) != nil else { return }
+        defaults.set(savedVehicle?.key, forKey: "snapshotVehicle")
         lastSave = snapshot.date
         reloadWidget()
     }
@@ -122,6 +197,7 @@ final class VehicleSession {
         latestSnapshot = nil
         lastSave = nil
         guard let snapshotURL else { return }
+        defaults.removeObject(forKey: "snapshotVehicle")
         try? FileManager.default.removeItem(at: snapshotURL)
         if let previewURL { try? FileManager.default.removeItem(at: previewURL) }
         reloadWidget()
@@ -130,6 +206,7 @@ final class VehicleSession {
     private func reloadWidget() {
         if let snapshotURL, snapshotURL == VehicleSnapshot.file {
             WidgetCenter.shared.reloadTimelines(ofKind: VehicleSnapshot.kind)
+            WidgetCenter.shared.reloadTimelines(ofKind: VehicleSnapshot.tireKind)
         }
     }
 
@@ -142,7 +219,14 @@ final class VehicleSession {
     private(set) var state = ConnectionState.offline
     private(set) var issue: ConnectionIssue?
     private(set) var adapterID: UUID?
+    @ObservationIgnored private var retried = false
+    private(set) var retryScheduled = false
+    var canRetryConnection: Bool {
+        source == .obd && state == .offline && !adapter.scanning && !retryScheduled
+            && issue != .unavailable && issue != .unauthorized && issue != .poweredOff
+    }
     var connectionTitle: String {
+        if retryScheduled { return "Retrying connection…" }
         if adapter.scanning {
             if !adapter.devices.isEmpty { return "Choose an adapter" }
             return adapterID == nil ? "Searching for OBDLink CX" : "Waiting for OBDLink CX"
@@ -155,11 +239,22 @@ final class VehicleSession {
     private(set) var additional: [AdditionalParameter] = []
     private(set) var scanningCodes = false
     private(set) var simulatedFault = false
+    private(set) var simulatedWarnings = false
+    private(set) var gear: GearSelector?
+    private(set) var warningLights: WarningLights?
+    private(set) var tires: TireSample?
+    enum TireScanState { case idle, requested, reading, complete, unavailable }
+    private(set) var tireScan = TireScanState.idle
+    private var engineID: UInt16?
+    private var canPollCamry: Bool { vehicle == .camry && engineID == 0x7E8 }
+    @ObservationIgnored private var nextSelector = Date.distantPast
+    @ObservationIgnored private var nextFluid = Date.distantPast
+    @ObservationIgnored private var nextWarnings = Date.distantPast
     var focusedMetric: Metric?
-    var showingAll = false {
+    var showingDiagnostics = false {
         didSet {
-            if !showingAll && source == .obd {
-                additional = additional.map { AdditionalParameter($0.id) }
+            if !showingDiagnostics && source == .obd {
+                for index in additional.indices { additional[index].record(nil) }
             }
         }
     }
@@ -168,7 +263,11 @@ final class VehicleSession {
     @ObservationIgnored private var expiry: Task<Void, Never>?
     @ObservationIgnored private var scanRequested = false
 
-    init(defaults: UserDefaults = .standard, source: Source = .obd, snapshotURL: URL? = nil) {
+    init(
+        defaults: UserDefaults = .standard, source: Source = .obd, snapshotURL: URL? = nil,
+        historyStore: ModelContainer? = nil
+    ) {
+        history = VehicleHistory(store: historyStore)
         self.snapshotURL = snapshotURL
         self.defaults = defaults
         preferences = Preferences.load(from: defaults)
@@ -177,6 +276,9 @@ final class VehicleSession {
         adapter.onConnecting = { [weak self] in self?.state = .connecting }
         adapter.onReady = { [weak self] id in
             guard let self, source == .obd, state == .connecting else { return }
+            if let adapterID, adapterID != id {
+                clearSnapshot()
+            }
             adapterID = id
             defaults.set(id.uuidString, forKey: "adapter")
             startOBD()
@@ -204,9 +306,11 @@ final class VehicleSession {
         stop()
         source = .obd
         simulatedFault = false
+        simulatedWarnings = false
     }
 
     func forgetAdapter() {
+        stop()
         clearSnapshot()
         adapterID = nil
         defaults.removeObject(forKey: "adapter")
@@ -216,11 +320,16 @@ final class VehicleSession {
     private func connectionFailed(_ reason: ConnectionIssue) {
         guard source == .obd else { return }
         stop(reason)
-        guard reason != .unauthorized && reason != .unavailable else { return }
+        // Unbounded reconnect attempts can keep a parked car's adapter awake.
+        guard !retried, [.ignition, .noReply, .timeout, .interrupted].contains(reason) else {
+            return
+        }
+        retried = true
+        retryScheduled = true
         task = Task { [weak self] in
             try? await Task.sleep(for: .seconds(5))
             guard !Task.isCancelled else { return }
-            self?.scanForAdapters()
+            self?.beginScan()
         }
     }
 
@@ -232,30 +341,44 @@ final class VehicleSession {
         }
         stop()
         simulatedFault = false
+        simulatedWarnings = false
         self.source = source
         activate()
     }
 
     func stop(_ reason: ConnectionIssue? = nil) {
+        saveHistory()
         saveSnapshot(final: true)
+        identity = VehicleIdentity()
+        savedVehicle = nil
+        connectedProfile = nil
+        estimate = RangeEstimate()
         latestSnapshot = nil
         lastSave = nil
         task?.cancel()
         task = nil
+        retryScheduled = false
         expiry?.cancel()
         expiry = nil
         adapter.close()
+        engineID = nil
         state = .offline
         issue = reason
         readings.removeAll()
         additional.removeAll()
         diagnostics = Diagnostics()
+        clearVehicleReadings()
         supported.removeAll()
         scanningCodes = false
         scanRequested = false
     }
 
     func scanForAdapters() {
+        retried = false
+        beginScan()
+    }
+
+    private func beginScan() {
         guard source == .obd else { return }
         stop()
         adapter.scan(preferred: adapterID)
@@ -282,9 +405,10 @@ final class VehicleSession {
         refreshDiagnostics()
     }
 
-    func setDrive(_ drive: Drive) {
-        preferences.drive = drive
-        if source == .simulation { simulate() }
+    func setSimulatedWarnings(_ enabled: Bool) {
+        guard source == .simulation else { return }
+        simulatedWarnings = enabled
+        warningLights = Drive.warnings(enabled: enabled)
     }
 
     private func configure(_ metrics: [Metric]) {
@@ -296,37 +420,48 @@ final class VehicleSession {
     private func simulate() {
         stop()
         state = .simulation
-        configure(Metric.sensors)
+        identity = Drive.identity
+        configure(Metric.sensors + [.transmissionTemperature, .tirePressure, .gear])
         additional = Drive.additional
         refreshDiagnostics()
-        let drive = preferences.drive
         #if DEBUG
             // Keep captures reproducible, including history, without pausing mid-transition.
             if ProcessInfo.processInfo.arguments.contains("-UITesting") {
-                let start = Date.now.addingTimeInterval(-12)
-                for t in 0...12 {
-                    sample(drive, seconds: Double(t), at: start.addingTimeInterval(Double(t)))
+                let start = Date.now.addingTimeInterval(-140)
+                for t in 0...140 {
+                    sampleSimulation(seconds: Double(t), at: start.addingTimeInterval(Double(t)))
                 }
                 return
             }
         #endif
         let start = ContinuousClock.now
-        sample(drive, seconds: 0, at: .now)
+        sampleSimulation(seconds: 0, at: .now)
         task = Task { [weak self] in
             while self != nil {
                 try? await Task.sleep(for: .milliseconds(250))
                 guard !Task.isCancelled else { return }
                 let duration = start.duration(to: .now).components
                 let t = Double(duration.seconds) + Double(duration.attoseconds) / 1e18
-                self?.sample(drive, seconds: t, at: .now)
+                self?.sampleSimulation(seconds: t, at: .now)
             }
         }
     }
 
-    private func sample(_ drive: Drive, seconds: Double, at date: Date) {
+    func sampleSimulation(seconds: Double, at date: Date) {
+        guard state == .simulation else { return }
+        let drive = preferences.drive
         for (metric, value) in drive.readings(seconds: seconds) {
             readings[metric]?.record(value, at: date)
         }
+        gear = drive == .idle ? .park : .drive
+        readings[.transmissionTemperature]?.record(76 + 6 * sin(seconds / 52), at: date)
+        if tires == nil || date.timeIntervalSince(tires?.date ?? .distantPast) >= 60 {
+            var sample = Drive.tires(at: date)
+            if let tires { sample.order = tires.order }
+            tires = sample
+            tireScan = .complete
+        }
+        warningLights = Drive.warnings(enabled: simulatedWarnings)
         updateTrip(at: date)
     }
 
@@ -343,18 +478,111 @@ final class VehicleSession {
         }
     }
 
+    private func clearVehicleReadings() {
+        gear = nil
+        warningLights = nil
+        tires = nil
+        tireScan = .idle
+        nextSelector = .distantPast
+        nextFluid = .distantPast
+        nextWarnings = .distantPast
+        for metric in Metric.allCases where metric.isToyota {
+            supported.remove(metric)
+            readings[metric] = nil
+        }
+    }
+
+    var canReadTires: Bool {
+        state == .live && canPollCamry && readings[.speed]?.value == 0
+            && (gear == nil || gear == .park)
+    }
+
+    func requestTires() {
+        if canReadTires && tireScan != .reading { tireScan = .requested }
+    }
+
+    func setTireOrder(_ order: [Int]?) {
+        guard vehicle == .camry, var sample = tires, source == .simulation || canReadTires else {
+            return
+        }
+        sample.order = order
+        guard order == nil || sample.wheels != nil else { return }
+        tires = sample
+        guard source == .obd else { return }
+        savedVehicle?.tireOrder = order
+        history.save()
+        captureSnapshot(force: true)
+        saveSnapshot(final: true)
+    }
+
+    // Serialize the extra reads with the existing CX loop. Back off on missing replies.
+    private func pollCamry(_ reader: OBDReader) async throws {
+        if tireScan == .requested && !canReadTires { tireScan = .idle }
+        if canReadTires && (tireScan == .requested || (tireScan == .idle && gear == .park)) {
+            tireScan = .reading
+            var sample = try await reader.readTires()
+            guard vehicle == .camry else { return }
+            tireScan = sample == nil ? .unavailable : .complete
+            sample?.order = savedVehicle?.tireOrder ?? tires?.order
+            if let sample {
+                tires = sample
+                supported.insert(.tirePressure)
+                captureSnapshot(force: true)
+                saveSnapshot(final: true)
+            }
+            return
+        }
+        let due = min(nextSelector, nextFluid, nextWarnings)
+        guard due <= .now else { return }
+        if due == nextSelector {
+            let selector = try await reader.gearSelector()
+            guard vehicle == .camry else { return }
+            gear = selector
+            if selector != nil { supported.insert(.gear) }
+            nextSelector = Date.now.addingTimeInterval(selector == nil ? 10 : 0.75)
+        } else if due == nextFluid {
+            let temperature = try await reader.transmissionTemperature()
+            guard vehicle == .camry else { return }
+            if temperature != nil, supported.insert(.transmissionTemperature).inserted {
+                readings[.transmissionTemperature] = Reading()
+            }
+            readings[.transmissionTemperature]?.record(temperature)
+            nextFluid = Date.now.addingTimeInterval(temperature == nil ? 60 : 8)
+        } else {
+            let warnings = try await reader.warningLights()
+            guard vehicle == .camry else { return }
+            warningLights = warnings
+            nextWarnings = Date.now.addingTimeInterval(warnings == nil ? 60 : 5)
+        }
+    }
+
+    func recordSensor(_ metric: Metric, value: Double?, at now: Date = .now) {
+        guard let reading = readings[metric] else { return }
+        reading.record(value, at: now)
+        if metric == .speed || metric == .fuel || metric == .fuelRate
+            || (metric == .airFlow && usesAirFlow)
+        {
+            updateTrip(at: now)
+        }
+    }
+
     func poll(using transport: OBDReader) async throws {
         var reader = transport
         try await reader.prepare()
+        let info = try await reader.identify()
         try Task.checkCancellation()
+        identify(info)
+        engineID = reader.ecu
         configure(reader.parameters.map(\.metric))
-        additional = reader.additionalPIDs.map { AdditionalParameter($0) }
+        additional = reader.additionalParameters
         // Clear stale values even if the adapter is busy or a request stalls.
         expiry = Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(1))
                 guard !Task.isCancelled, let self else { return }
                 let now = Date.now
+                if now.timeIntervalSince(nextSelector) > 3 { gear = nil }
+                if now.timeIntervalSince(nextWarnings) > 10 { warningLights = nil }
                 var lostInput = false
                 for (metric, reading) in readings where !metric.isCalculated && reading.value != nil
                 {
@@ -399,13 +627,7 @@ final class VehicleSession {
             let bytes = try await reader.current(parameter.pid)
             try Task.checkCancellation()
             let value = bytes.flatMap(parameter.decode)
-            readings[parameter.metric]?.record(value)
-            if parameter.metric == .speed || parameter.metric == .fuel
-                || parameter.metric == .fuelRate
-                || (parameter.metric == .airFlow && usesAirFlow)
-            {
-                updateTrip()
-            }
+            recordSensor(parameter.metric, value: value)
             if value != nil {
                 misses = 0
                 if state != .live {
@@ -413,22 +635,27 @@ final class VehicleSession {
                     refreshDiagnostics()
                 }
                 captureSnapshot()
-                if samples >= 12 { saveSnapshot() }
+                if samples >= 12 {
+                    retried = false
+                    saveSnapshot()
+                }
             } else {
                 misses += 1
                 if misses >= 6 { throw ConnectionIssue.noReply }
             }
             samples += 1
-            // Extra parameters are only needed in All. Keep polling the instruments between them.
-            if showingAll, !additional.isEmpty, samples.isMultiple(of: 3) {
+            if canPollCamry, value != nil, samples.isMultiple(of: 3) {
+                try await pollCamry(reader)
+            }
+            // Extra parameters are only needed in Diagnostics. Keep polling the instruments between them.
+            if showingDiagnostics, !additional.isEmpty, samples.isMultiple(of: 3) {
                 let index = extraIndex % additional.count
                 let pid = additional[index].id
                 let data = try await reader.current(pid)
                 try Task.checkCancellation()
-                if showingAll { additional[index] = AdditionalParameter(pid, bytes: data) }
+                if showingDiagnostics { additional[index].record(data) }
                 extraIndex += 1
             }
-            try await Task.sleep(for: .milliseconds(35))
         }
     }
 }

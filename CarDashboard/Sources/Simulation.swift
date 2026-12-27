@@ -5,12 +5,27 @@ enum Drive: String, CaseIterable, Codable {
     case highway = "Highway"
     case idle = "Idle"
 
+    static let identity = VehicleIdentity(
+        computer: "Engine control module", calibrations: ["SAMPLE-01"],
+        verificationNumbers: ["1234ABCD"])
+
     static let additional = [
         AdditionalParameter(0x03, bytes: [2, 2]),
         AdditionalParameter(0x13, bytes: [0x33]),
         AdditionalParameter(0x1C, bytes: [1]),
         AdditionalParameter(0x51, bytes: [1]),
-    ]
+    ].compactMap { $0 }
+
+    static func tires(at date: Date) -> TireSample {
+        let sensors = [228.0, 234, 221, 227].enumerated().map { index, pressure in
+            TireSample.Sensor(id: index + 1, kPa: pressure, celsius: 31 - Double(index))
+        }
+        return TireSample(date: date, sensors: sensors, order: [1, 2, 3, 4])
+    }
+
+    static func warnings(enabled: Bool) -> WarningLights {
+        WarningLights(abs: enabled, brake: false, slip: enabled, airbag: enabled)
+    }
 
     func readings(seconds t: Double) -> [Metric: Double] {
         let speed: Double
@@ -34,7 +49,7 @@ enum Drive: String, CaseIterable, Codable {
         let wave = sin(t * 2)
         let airflow = rpm * load / 4200
         return [
-            .speed: speed, .rpm: rpm, .load: load, .fuel: max(0, 73 - t / 240),
+            .speed: speed, .rpm: rpm, .load: load,
             .coolant: 89 + 2 * sin(t / 18), .oil: 94 + 3 * sin(t / 26), .ambient: 24,
             .voltage: 13.9 + 0.14 * sin(t / 3), .runTime: 1320 + t, .intake: 36 - speed / 14,
             .airFlow: airflow, .manifold: 18 + load * 0.86, .barometric: 101,

@@ -22,12 +22,17 @@ Check the source and project settings before assuming a design is implemented.
   root. Keep Zed tasks thin and share the scripts with terminal users.
 - Handle connections and signal decoding in each data source. Give SwiftUI
   views a common model so they stay independent of the adapter.
-- Keep the dashboard, All and Settings views in `CarDashboard/Features`.
+- Keep the Dashboard, Diagnostics and Settings views in `CarDashboard/Features`.
   Both simulation and OBD-II feed `Core/VehicleSession.swift`. Use
   `Sources/OBD/OBD.swift` for read-only requests and test with synthetic
   frames. Never substitute simulated values for missing live data.
-- Call in-app readings dashboard tiles and the WidgetKit view a Home Screen
-  widget. Share only the latest real summary on iPhone. Keep the Simulator's
+- Match vehicles locally by validated VIN. Save per-car totals and wheel
+  positions in SwiftData. Keep full VINs in memory and out of widgets,
+  reports and logs. Simulation must never access real driving history.
+- Scope Toyota requests to the Camry profile. Keep the OBDb data attribution
+  in About and the README. Never infer wheel positions from sensor numbers.
+- Call in-app readings dashboard tiles and WidgetKit views Home Screen
+  widgets. Share only the latest real summary on iPhone. Keep the Simulator's
   labeled preview separate in `Shared/VehicleSnapshot.swift`.
 - Keep diagnostics read-only unless explicitly asked to change vehicle state.
   Use synthetic or anonymized test data. Keep raw captures, vehicle identifiers

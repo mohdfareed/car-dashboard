@@ -1,6 +1,6 @@
 import SwiftUI
 
-struct DiagnosticView: View {
+struct TroubleCodesView: View {
     @Environment(VehicleSession.self) private var session
 
     var body: some View {
@@ -32,7 +32,7 @@ struct DiagnosticView: View {
                 SourceLabel().textCase(nil)
             } footer: {
                 Text(
-                    "Reads emissions-related OBD-II codes. A code identifies a condition to investigate, not a specific part to replace."
+                    "Read codes from the emissions system. Confirm the cause before replacing parts."
                 )
             }
             ForEach(CodeGroup.allCases) { group in
@@ -44,7 +44,7 @@ struct DiagnosticView: View {
                                 Text(code).font(.headline.monospaced()).textSelection(.enabled)
                                 Text(
                                     Self.descriptions[code]
-                                        ?? "Consult the Toyota service information for this code."
+                                        ?? "Check the service information for your vehicle."
                                 )
                                 .foregroundStyle(.secondary)
                             }
@@ -133,12 +133,16 @@ struct ReadinessView: View {
                     ForEach(result.monitors.keys.sorted(), id: \.self) { name in
                         let complete = result.monitors[name] == true
                         LabeledContent(name) {
-                            Label(
-                                complete ? "Ready" : "Incomplete",
-                                systemImage: complete ? "checkmark.circle.fill" : "circle.dashed"
-                            )
+                            HStack(spacing: 6) {
+                                Image(
+                                    systemName: complete ? "checkmark.circle.fill" : "circle.dashed"
+                                )
+                                .accessibilityHidden(true)
+                                Text(complete ? "Ready" : "Incomplete")
+                            }
                             .foregroundStyle(complete ? Color.green : .secondary)
                         }
+                        .accessibilityIdentifier("monitor.\(name)")
                     }
                 } else {
                     Text("Readiness unavailable").foregroundStyle(.secondary)

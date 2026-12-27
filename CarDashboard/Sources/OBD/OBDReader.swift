@@ -29,10 +29,8 @@ struct OBDReader {
     private(set) var supported: Set<UInt8> = []
     private(set) var parameters: [OBD.Parameter] = []
 
-    var additionalPIDs: [UInt8] {
-        supported.subtracting(parameters.map(\.pid))
-            .filter { $0 != 1 && !$0.isMultiple(of: 32) }
-            .sorted()
+    var additionalParameters: [AdditionalParameter] {
+        supported.sorted().compactMap { AdditionalParameter($0) }
     }
 
     mutating func prepare() async throws {
@@ -121,10 +119,11 @@ struct OBDReader {
     }
 }
 
-/// Cycle between fast readings, dashboard widgets and all supported measurements.
+/// Cycle between fast readings, dashboard tiles and all supported measurements.
 struct PollSchedule {
     let parameters: [OBD.Parameter]
     private let fast: [OBD.Parameter]
+    private let flow: OBD.Parameter?
     private var fastIndex = 0
     private var foregroundIndex = 0
     private var backgroundIndex = 0
@@ -132,7 +131,12 @@ struct PollSchedule {
 
     init(_ parameters: [OBD.Parameter]) {
         self.parameters = parameters
+        // Give range its first level in the first background slot, without an extra query.
+        backgroundIndex = parameters.firstIndex { $0.metric == .fuel } ?? 0
         fast = parameters.filter { $0.metric == .speed || $0.metric == .rpm }
+        flow =
+            parameters.first { $0.metric == .fuelRate }
+            ?? parameters.first { $0.metric == .airFlow }
     }
 
     mutating func next(widgets: [Metric], detail: Metric?) -> OBD.Parameter? {
@@ -147,9 +151,12 @@ struct PollSchedule {
                 return fast[fastIndex % fast.count]
             }
         } else if step % 3 == 2 {
-            // Keep trip inputs current even when a different widget is open.
-            let flow: Metric = parameters.contains { $0.metric == .fuelRate } ? .fuelRate : .airFlow
-            let requested = widgets + [.speed, flow, .fuel]
+            // Keep trip inputs fresh regardless of how many tiles are on the dashboard.
+            if step % 6 == 2, let flow { return flow }
+            if detail != nil, let speed = fast.first(where: { $0.metric == .speed }) {
+                return speed
+            }
+            let requested = widgets + [.fuel]
             let active = requested.compactMap { metric in parameters.first { $0.metric == metric } }
             if !active.isEmpty {
                 defer { foregroundIndex += 1 }

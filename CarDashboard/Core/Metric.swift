@@ -8,6 +8,7 @@ enum UnitSystem: String, CaseIterable, Codable {
 }
 
 enum Category: String, CaseIterable {
+    case toyota = "Toyota"
     case driving = "Driving"
     case engine = "Engine"
     case air = "Air & throttle"
@@ -21,10 +22,12 @@ enum Metric: String, CaseIterable, Identifiable, Codable {
     static let calculated: [Metric] = [
         .estimatedRange, .fuelRemaining, .tripDistance, .tripFuel, .tripCost, .economy,
     ]
-    static let sensors = allCases.filter { !calculated.contains($0) }
+    static let sensors = allCases.filter { !$0.isCalculated && !$0.isToyota }
+    var isToyota: Bool { definition.category == .toyota }
     var isCalculated: Bool { Self.calculated.contains(self) }
     var usesFuelRate: Bool { isCalculated && self != .tripDistance && self != .fuelRemaining }
 
+    case gear, tirePressure, transmissionTemperature
     case speed, rpm, fuel, coolant, voltage, load, runTime, oil, ambient, intake, airFlow
     case manifold, barometric, throttle, relativeThrottle, pedal, timing, fuelPressure
     case shortTrim1, longTrim1, shortTrim2, longTrim2, purge, vaporPressure, fuelRate
@@ -56,6 +59,10 @@ enum Metric: String, CaseIterable, Identifiable, Codable {
 
     var definition: Definition {
         switch self {
+        case .gear: .init("Gear selector", .toyota, "transmission", "")
+        case .tirePressure: .init("Tire pressure", .toyota, "tirepressure", "kPa")
+        case .transmissionTemperature:
+            .init("Transmission fluid", .toyota, "thermometer.transmission", "°C", -40...160)
         case .estimatedRange: .init("Estimated range", .fuel, "road.lanes", "km", 0...900)
         case .fuelRemaining: .init("Fuel remaining", .fuel, "fuelpump.fill", "L", 0...70, digits: 1)
         case .tripDistance:

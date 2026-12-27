@@ -9,13 +9,15 @@ It requires iOS 27.0 or later.
 Open the app to connect to an **OBDLink CX**. Tap **Try Simulation** for
 sample data, including in the simulator. Tap the vehicle name to choose
 City, Highway or Idle, simulate a check engine light, or end simulation.
+Switching between drives keeps the simulated trip and tank level.
 Returning from the background always starts in adapter mode.
 
 **Dashboard tiles** show readings inside the app. Use **Edit Dashboard**
 to choose and arrange them.
 
-**Vehicle Overview** is a large iOS Home Screen widget. It shows the latest
-saved summary and how old it is. On iPhone, only real readings appear.
+**Vehicle Overview** and **Tire Pressure** are large Home Screen widgets.
+Stack them to see the last vehicle summary and the most recent tire readings.
+Each shows its own age. On iPhone, only real readings appear.
 In the iOS Simulator, tap **Try Simulation** and go Home to see a separate
 preview labeled **Simulation**. Choose **End Simulation** to clear the preview.
 
@@ -23,17 +25,44 @@ preview labeled **Simulation**. Choose **End Simulation** to clear the preview.
 
 1. While parked, plug in the CX and turn the ignition on. Close other apps
    connected to the adapter.
-2. Allow Bluetooth. Tap the vehicle name, choose **2010 Toyota Camry V6 (US)**
-   and select your CX. Accept pairing within
+2. Allow Bluetooth. Tap the vehicle name and select your CX. Accept pairing within
    [five minutes of powering on the adapter](https://support.obdlink.com/support/solutions/articles/43000746707-obdlink-cx-adapter-notes).
-3. Wait for **Live**. A dash means there is no current reading. The app
-   retries the saved adapter while open. **Forget Adapter** clears the
-   saved connection and the Home Screen summary.
+3. Wait for **Live**. A dash means there is no current reading. Check the
+   profile under **Settings → Vehicle**. The app recognizes the US 2010 Camry
+   V6 by VIN. If needed, choose **2010 Toyota Camry V6 (US)** manually.
 
-Use the car’s instruments for driving. In **All → Trouble Codes**, tap
+**Vehicle Information** shows the VIN and engine computer IDs reported on
+this connection. Matching is offline. A verified VIN restores that car’s
+profile, driving average and wheel positions, even if you change adapters.
+Other verified VINs start with Generic OBD-II. Without a verified VIN the
+app uses the fallback profile and keeps learning within the connection.
+**Forget Vehicle** removes a saved car. **Forget Adapter** clears the saved
+Bluetooth connection and Home Screen summary.
+
+The app reconnects on opening and retries once after a lost engine response.
+If the ignition was off, turn it on and choose **Retry Connection** in Vehicle.
+Send the app to the background when parked to stop polling and disconnect.
+The [CX sleep timer](https://www.scantool.net/scantool/downloads/678/obdlink_frpm_e.pdf#page=68)
+depends on inactivity.
+
+Use the car’s instruments for driving. In **Diagnostics → Trouble Codes**, tap
 **Read Codes** to request a standard freeze frame for a stored fault.
-Review the report before sharing it. The app never clears codes. It does
-not query Toyota-specific modules such as ABS, airbags or tire pressure.
+Review the report before sharing it. The app never clears codes.
+
+### Camry diagnostics
+
+Select the Camry profile or start Simulation. In **Edit Dashboard**, add
+**Gear selector**, **Tire pressure** or **Transmission fluid**. The selector
+shows P/R/N/D. **Diagnostics → Warning Lights** shows any available ABS,
+brake and slip lamp readings. The airbag lamp is simulation-only. Missing
+replies never indicate that a warning is off. Live support depends on the car.
+
+The CX briefly pauses engine polling to read the tire module once per
+connection when Park and zero speed are reported. While parked, use
+**Diagnostics → Tire pressure → Read Tires** to refresh or to request a
+reading if the car doesn't report its selector. Match the numbered sensors
+to **Wheel Positions** only after verifying them. Recheck after rotating
+tires. Assignments only carry over between connections with a matching VIN.
 
 ### Trips and range
 
@@ -47,19 +76,15 @@ in **Settings** for trip cost.
 
 The [US Camry manual](https://cdn.dealereprocess.org/cdn/servicemanuals/toyota/2010-camry.pdf#page=506)
 lists a 70 L tank. Fuel remaining needs a tank capacity and a reported
-fuel level. Generic OBD-II assumes no capacity. Range multiplies remaining
-fuel by the trip’s distance per liter, including fuel consumed at idle.
-Economy and range need 100 m and 5 mL of paired samples. Early estimates
-can vary widely. No reserve is deducted. Use the car’s gauge for refueling.
+fuel level. Generic OBD-II assumes no capacity. **Estimated range** starts
+with the first fuel level and the [EPA combined rating of 23 mpg](https://www.fueleconomy.gov/FEG/noframes/26423.shtml).
+The rating carries the weight of one liter. After nine liters measured with
+speed and fuel use together, driving history carries 90% of the weight.
+The app follows fuel use between level readings and smooths small gauge
+changes. Resetting a trip keeps the driving average. No reserve is deducted.
+Use the car’s gauge for refueling.
 
 The [privacy policy](CarDashboard/Resources/Privacy.md) appears in Settings → About.
-
-## Dependencies
-
-- Xcode 27.3 with the iOS Simulator runtime
-- typos for spelling checks (`brew install typos-cli`)
-- xcode-build-server v1.3.0 (optional, `brew install xcode-build-server`)
-- Fastlane 2.243.0 (optional, `brew install fastlane`)
 
 ## Architecture
 
@@ -71,16 +96,39 @@ flowchart LR
     CX[OBDLink CX] -->|Core Bluetooth| OBD[OBD-II reader]
     OBD --> Session[Vehicle session]
     Simulation --> Session
+    Session <-->|Per vehicle totals| SwiftData
     Session --> Dashboard
-    Session --> All
-    Session -->|Last real summary| Widget[Vehicle Overview]
+    Session --> Diagnostics
+    Session -->|Dated readings| Widgets[Vehicle Overview and Tire Pressure]
 ```
 
 The [reader](CarDashboard/Sources/OBD) handles 11-bit CAN responses, discovers
-supported parameters and prioritizes dashboard readings. It uses standard
-OBD-II services 01, 02, 03, 07 and 0A. No third-party packages are required.
+supported parameters and prioritizes dashboard readings. Commands to the CX
+are serialized and spaced at least 100 ms apart. The app requests only
+readings it can decode. It uses standard
+OBD-II services 01, 02, 03, 07, 09 and 0A. Service 09 checks for supported
+identifiers once per connection. Profile matching uses the
+[US VIN check digit](https://www.law.cornell.edu/cfr/text/49/565.15)
+and [Toyota’s Camry engine and plant codes](https://static.nhtsa.gov/odi/tsbs/2018/MC-10141610-9999.pdf#page=3).
+The Camry profile adds read-only
+service 21 requests on CAN and [Toyota TPMS Method 1](https://www.scangauge.com/toyota-tpms/)
+on K-line. No third-party packages or network requests are required.
+
+[Camry signal definitions](https://github.com/OBDb/Toyota-Camry/blob/ec3122d30aaaf34ec173dda20a03ff37bdb50b76/signalsets/v3/default.json)
+by [OBDb](https://github.com/OBDb) contributors, adapted to Swift in
+[CamrySignals.swift](CarDashboard/Sources/OBD/CamrySignals.swift).
+These definitions and adaptations are licensed under
+[CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
+See [OBDb’s request to get in touch before launch](https://github.com/OBDb/Toyota-Camry#get-in-touch).
 
 ## Development
+
+**Dependencies:**
+
+- Xcode 27.3 with the iOS Simulator runtime
+- typos for spelling checks (`brew install typos-cli`)
+- xcode-build-server v1.3.0 (optional, `brew install xcode-build-server`)
+- Fastlane 2.243.0 (optional, `brew install fastlane`)
 
 Open `CarDashboard.xcodeproj` and select the shared `CarDashboard` scheme.
 To install locally, select your paired iPhone as the destination and use
@@ -112,9 +160,10 @@ latest report to `build/report.xml`.
 Open `Tests.xcresult` in Xcode for individual test results.
 Each test run saves it beside `xcodebuild.log` in a new `build/tests.*` folder.
 The adjacent `screenshots/` folder contains named PNG files from the same run.
-Swift Testing covers synthetic CX responses, trip calculations, session
-isolation and Home Screen widget rendering. XCUIAutomation checks both Duo
-layouts, dashboard tile editing and simulated diagnostics. Hardware pairing
+Swift Testing covers synthetic CX responses, trip and range calculations,
+SwiftData history across launches, session isolation and Home Screen widgets.
+XCUIAutomation checks both Duo layouts, dashboard tile editing, vehicle
+information and simulated diagnostics. Hardware pairing
 requires a physical iPhone and CX.
 
 ### Continuous integration

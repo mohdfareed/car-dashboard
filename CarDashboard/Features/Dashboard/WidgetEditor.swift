@@ -28,8 +28,9 @@ struct WidgetEditor: View {
                 Section("Calculated") { ForEach(calculated) { row($0, selected: false) } }
             }
             ForEach(Category.allCases, id: \.self) { category in
-                let metrics = Metric.sensors.filter {
-                    $0.definition.category == category
+                let metrics = Metric.allCases.filter {
+                    !$0.isCalculated && $0.definition.category == category
+                        && (!$0.isToyota || session.vehicle == .camry)
                         && !session.preferences.widgets.contains(DashboardWidget($0))
                 }
                 if !metrics.isEmpty {
@@ -60,7 +61,14 @@ struct WidgetEditor: View {
                     .foregroundStyle(selected ? Color.red : .green)
                 VStack(alignment: .leading) {
                     Text(metric.name)
-                    if session.state == .live && !session.supported.contains(metric) {
+                    if metric.isToyota && session.vehicle != .camry {
+                        Text("Requires the Camry profile").font(.caption).foregroundStyle(
+                            .secondary)
+                    } else if metric.isToyota && session.state == .live
+                        && !session.supported.contains(metric)
+                    {
+                        Text("No reading yet").font(.caption).foregroundStyle(.secondary)
+                    } else if session.state == .live && !session.supported.contains(metric) {
                         Text("Unavailable on this vehicle").font(.caption).foregroundStyle(
                             .secondary)
                     }

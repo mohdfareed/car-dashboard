@@ -69,21 +69,47 @@ struct CarDashboardUITests {
         try #require(remove.waitForExistence(timeout: 4))
         Attachment.record(app.screenshot().pngRepresentation, named: "DashboardEditor.png")
         remove.tap()
+        app.buttons["toggle.voltage"].tap()
         let range = app.buttons["toggle.estimatedRange"]
         try #require(range.waitForExistence(timeout: 4))
         range.tap()
+        let tires = app.buttons["toggle.tirePressure"]
+        if !tires.isHittable { app.buttons["toggle.estimatedRange"].swipeUp() }
+        try #require(tires.waitForExistence(timeout: 4))
+        tires.tap()
         app.buttons["Done"].tap()
         try #require(app.buttons["widget.rpm"].waitForNonExistence(timeout: 4))
         let estimate = app.buttons["widget.estimatedRange"]
         try #require(estimate.waitForExistence(timeout: 4))
         Attachment.record(app.screenshot().pngRepresentation, named: "Range.png")
+        let tireTile = app.buttons["widget.tirePressure"]
+        try #require(tireTile.waitForExistence(timeout: 4))
+        tireTile.tap()
+        try #require(app.buttons["wheelPositions"].waitForExistence(timeout: 4))
+        Attachment.record(app.screenshot().pngRepresentation, named: "TirePressure.png")
+        app.buttons["Done"].tap()
         app.buttons["widget.speed"].tap()
         try #require(app.buttons["toggleWidget"].waitForExistence(timeout: 4))
+        #expect(!app.staticTexts["OBD-II request"].exists)
+        #expect(!app.staticTexts["010D"].exists)
         Attachment.record(app.screenshot().pngRepresentation, named: "Detail.png")
         app.buttons["Done"].tap()
-        app.descendants(matching: .any).matching(identifier: "All").firstMatch.tap()
+        app.descendants(matching: .any).matching(identifier: "Diagnostics").firstMatch.tap()
         try #require(app.buttons["troubleCodes"].waitForExistence(timeout: 4))
-        Attachment.record(app.screenshot().pngRepresentation, named: "All.png")
+        try #require(app.buttons["reading.gear"].waitForExistence(timeout: 4))
+        #expect(app.buttons["reading.transmissionTemperature"].exists)
+        #expect(app.buttons["reading.tirePressure"].exists)
+        #expect(app.buttons["warningLights"].exists)
+        Attachment.record(app.screenshot().pngRepresentation, named: "Diagnostics.png")
+        app.buttons["emissionsReadiness"].tap()
+        let catalyst = app.descendants(matching: .any)["monitor.Catalyst"].firstMatch
+        let components = app.descendants(matching: .any)["monitor.Components"].firstMatch
+        try #require(catalyst.waitForExistence(timeout: 4))
+        try #require(components.waitForExistence(timeout: 4))
+        let spacing = components.frame.midY - catalyst.frame.midY
+        #expect(spacing > 0 && spacing < 72)
+        Attachment.record(app.screenshot().pngRepresentation, named: "Readiness.png")
+        app.buttons["Back"].firstMatch.tap()
         app.descendants(matching: .any).matching(identifier: "Settings").firstMatch.tap()
         try #require(app.buttons["vehicle"].waitForExistence(timeout: 4))
         Attachment.record(app.screenshot().pngRepresentation, named: "Settings.png")
@@ -91,8 +117,24 @@ struct CarDashboardUITests {
         let fault = app.switches["simulateFault"]
         try #require(fault.waitForExistence(timeout: 4))
         Attachment.record(app.screenshot().pngRepresentation, named: "Source.png")
+        app.buttons["vehicleInformation"].tap()
+        let vin = app.descendants(matching: .any)["vehicleVIN"].firstMatch
+        try #require(vin.waitForExistence(timeout: 4))
+        let calibration = app.descendants(matching: .any)["vehicleCalibration"].firstMatch
+        try #require(calibration.exists)
+        #expect(
+            (calibration.value as? String) == "SAMPLE-01" || calibration.label.contains("SAMPLE-01")
+        )
+        #expect(!app.buttons["Forget Vehicle"].exists)
+        Attachment.record(app.screenshot().pngRepresentation, named: "VehicleInformation.png")
+        app.buttons["Back"].firstMatch.tap()
+        if !app.switches["simulateWarnings"].isHittable { app.swipeUp() }
         fault.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
-        app.descendants(matching: .any).matching(identifier: "All").firstMatch.tap()
+        let warnings = app.switches["simulateWarnings"]
+        warnings.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
+        app.descendants(matching: .any).matching(identifier: "Diagnostics").firstMatch.tap()
+        try #require(app.buttons["troubleCodes"].waitForExistence(timeout: 4))
+        Attachment.record(app.screenshot().pngRepresentation, named: "Diagnostics-Warning.png")
         app.buttons["troubleCodes"].tap()
         #expect(app.staticTexts["P0455"].waitForExistence(timeout: 4))
         let report = app.buttons["diagnosticReport"]
@@ -108,17 +150,22 @@ struct CarDashboardUITests {
 
     private func verifySourceChange(_ app: XCUIApplication) throws {
         app.descendants(matching: .any).matching(identifier: "Dashboard").firstMatch.tap()
+        try #require(app.buttons["activeWarnings"].waitForExistence(timeout: 4))
         app.buttons["connection"].tap()
         let obd = app.buttons["endSimulation"]
         try #require(obd.waitForExistence(timeout: 4))
         obd.tap()
-        try #require(app.buttons["retryConnection"].waitForExistence(timeout: 4))
+        try #require(app.buttons["startSimulation"].waitForExistence(timeout: 4))
+        #if targetEnvironment(simulator)
+            #expect(!app.buttons["retryConnection"].exists)
+        #endif
         Attachment.record(app.screenshot().pngRepresentation, named: "Adapter.png")
         app.buttons["Done"].tap()
         let simulation = app.buttons["Try Simulation"]
         try #require(simulation.waitForExistence(timeout: 4))
         #expect(!app.buttons["widget.speed"].exists)
         #expect(!app.buttons["Check engine"].exists)
+        #expect(!app.buttons["activeWarnings"].exists)
         Attachment.record(app.screenshot().pngRepresentation, named: "Disconnected.png")
         simulation.tap()
         #expect(app.buttons["widget.speed"].waitForExistence(timeout: 4))

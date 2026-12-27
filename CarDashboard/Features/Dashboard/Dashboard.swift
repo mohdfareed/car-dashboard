@@ -11,13 +11,14 @@ struct Dashboard: View {
     private enum Panel: Identifiable {
         case editor, connection
         case detail(Metric)
-        case diagnostics
+        case diagnostics, warnings
         var id: String {
             switch self {
             case .editor: "editor"
             case .connection: "connection"
             case .detail(let metric): metric.rawValue
             case .diagnostics: "diagnostics"
+            case .warnings: "warnings"
             }
         }
     }
@@ -121,7 +122,8 @@ struct Dashboard: View {
                     case .editor: WidgetEditor()
                     case .connection: ConnectionView()
                     case .detail(let metric): ReadingDetail(metric: metric)
-                    case .diagnostics: DiagnosticView()
+                    case .diagnostics: TroubleCodesView()
+                    case .warnings: WarningLightsView()
                     }
                 }
                 .toolbar {
@@ -155,6 +157,29 @@ struct Dashboard: View {
             .buttonStyle(.plain)
             .accessibilityIdentifier("connection")
             Spacer(minLength: 0)
+            if let lights = session.warningLights, lights.active {
+                Button {
+                    sheet = .warnings
+                } label: {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 6) {
+                            if lights.abs { Image(systemName: "abs.brakesignal") }
+                            if lights.slip { Image(systemName: "car.rear.and.tire.marks") }
+                            if lights.brake { Image(systemName: "exclamationmark.brakesignal") }
+                            if lights.airbag == true {
+                                Image(systemName: "figure.seated.side.left.airbag.on")
+                            }
+                        }
+                        .fixedSize()
+                        Image(systemName: "exclamationmark.triangle.fill")
+                    }
+                    .foregroundStyle(.orange)
+                    .font(.title3)
+                    .frame(minWidth: 44, minHeight: 44)
+                }
+                .accessibilityLabel("Warning lights")
+                .accessibilityIdentifier("activeWarnings")
+            }
             if session.diagnostics.readiness?.checkEngine == true {
                 Button("Check engine", systemImage: "engine.combustion.fill") {
                     sheet = .diagnostics
@@ -189,6 +214,9 @@ private struct WidgetButton: View {
         let value = session.readings[metric]?.value
         Button(action: action) {
             switch widget {
+            case .gear, .tires:
+                let card = VehicleTile(metric: metric, large: large)
+                if large { card.aspectRatio(1 / 0.87, contentMode: .fit) } else { card }
             case .calculation:
                 let card = CalculationWidget(
                     metric: metric, large: large, value: value, units: prefs.units)
@@ -206,9 +234,17 @@ private struct WidgetButton: View {
         .buttonStyle(.plain)
         .accessibilityLabel(metric.name)
         .accessibilityValue(
-            value == nil ? "Unavailable" : metric.format(value, prefs.units, includingUnit: true)
+            accessibleValue(value, units: prefs.units)
         )
         .accessibilityIdentifier("widget.\(metric.rawValue)")
+    }
+
+    private func accessibleValue(_ value: Double?, units: UnitSystem) -> String {
+        if metric == .gear { return session.gear?.name ?? "Unavailable" }
+        if metric == .tirePressure {
+            return session.tires?.summary(psi: units == .us) ?? "Unavailable"
+        }
+        return value == nil ? "Unavailable" : metric.format(value, units, includingUnit: true)
     }
 }
 
@@ -244,7 +280,7 @@ private struct MiniInstrument: View {
             HStack(spacing: 6) {
                 Image(systemName: metric.symbol)
                     .foregroundStyle(scheme == .dark ? color.highlight : color.tint)
-                Text(metric.name)
+                Text(metric == .transmissionTemperature ? "ATF temp" : metric.name)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                     .minimumScaleFactor(0.75)
@@ -324,9 +360,11 @@ private struct CalculationWidget: View {
             } else if value == nil {
                 Text(
                     metric == .tripCost && session.preferences.pricePerLiter == nil
-                        ? "Set a fuel price" : "Waiting for data…"
+                        ? "Set a fuel price"
+                        : metric == .estimatedRange ? "Estimating…" : "Waiting for data…"
                 ).font(.caption)
-            } else if metric != .fuelRemaining && (metric != .estimatedRange || session.usesAirFlow)
+            } else if metric != .fuelRemaining
+                && (metric != .estimatedRange || session.rangeBasis != .driving)
             {
                 Text(session.calculationCaption(metric)).font(.caption).foregroundStyle(.secondary)
             } else if let fuel {

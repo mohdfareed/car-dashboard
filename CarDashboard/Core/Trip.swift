@@ -25,9 +25,9 @@ struct Trip {
     }
 
     @discardableResult
-    mutating func sample(
-        speed: Double?, rate: Double?, level: Double?, capacity: Double?, at time: Date
-    ) -> Double? {
+    mutating func sample(speed: Double?, rate: Double?, at time: Date)
+        -> (km: Double, liters: Double)?
+    {
         let speed = speed.flatMap { $0.isFinite && $0 >= 0 ? $0 : nil }
         let rate = rate.flatMap { $0.isFinite && $0 >= 0 ? $0 : nil }
         defer { previous = (time, speed, rate) }
@@ -45,10 +45,67 @@ struct Trip {
         guard let km, let liters else { return nil }
         pairedDistance += km
         pairedFuel += liters
-        guard let economy, let remaining = Self.remaining(level: level, capacity: capacity) else {
+        return (km, liters)
+    }
+}
+
+/// The driving average outlives a trip. The tank reading belongs only to this connection.
+struct RangeEstimate {
+    enum Basis: String {
+        case rated = "EPA estimate"
+        case learning = "EPA and driving data"
+        case driving = "Driving average"
+    }
+
+    var basis: Basis {
+        guard distance > 0, fuel > 0 else { return .rated }
+        return fuel < 1 ? .learning : .driving
+    }
+
+    private(set) var distance: Double
+    private(set) var fuel: Double
+    private var tank: (liters: Double, date: Date)?
+
+    init(distance: Double = 0, fuel: Double = 0) {
+        self.distance = distance
+        self.fuel = fuel
+    }
+
+    mutating func learn(_ interval: (km: Double, liters: Double)?) {
+        guard let interval else { return }
+        distance += interval.km
+        fuel += interval.liters
+    }
+
+    func kilometers(remaining: Double?, vehicle: Vehicle) -> Double? {
+        guard let remaining, let rating = vehicle.ratedKmPerLiter else { return nil }
+        // One liter at the combined rating anchors the first estimate. After 9 L of
+        // measured driving, real data carries 90% of the weight. Never save this prior.
+        let efficiency = distance > 0 && fuel > 0 ? (distance + rating) / (fuel + 1) : rating
+        return remaining * efficiency
+    }
+
+    // Follow fuel consumption between tank readings. Blend small gauge steps over
+    // 30 seconds, but accept a refill, a large drop or a low tank immediately.
+    mutating func updateTank(
+        remaining: Double?, capacity: Double?, measuredAt: Date?, consumed: Double
+    ) -> Double? {
+        guard let remaining, let capacity, let measuredAt else {
+            tank = nil
             return nil
         }
-        return 100 * remaining / economy
+        var liters = remaining
+        if let tank {
+            let expected = max(0, tank.liters - consumed)
+            let elapsed = measuredAt.timeIntervalSince(tank.date)
+            if (0...30).contains(elapsed), abs(remaining - expected) < capacity * 0.10,
+                remaining > capacity * 0.05 || remaining >= expected
+            {
+                liters = expected + (remaining - expected) * (1 - exp(-elapsed / 30))
+            }
+        }
+        tank = (liters, measuredAt)
+        return liters
     }
 }
 
@@ -56,6 +113,7 @@ extension VehicleSession {
     func calculationCaption(_ metric: Metric) -> String {
         if metric == .tripDistance { return "This trip" }
         if metric == .fuelRemaining { return "From tank level" }
+        if metric == .estimatedRange { return rangeBasis.rawValue }
         return usesAirFlow ? "Airflow estimate" : "This trip"
     }
 
@@ -69,8 +127,12 @@ extension VehicleSession {
             return
                 "Reported fuel level multiplied by the selected vehicle’s tank capacity. Some fuel may be unusable."
         case .estimatedRange:
+            let learning =
+                supported.contains(.economy)
+                ? "The more fuel you use while connected, the more your driving counts. \(method)"
+                : "This car isn’t reporting enough data to learn from this drive."
             return
-                "Remaining fuel divided by average consumption on this trip. No reserve is deducted. \(method)"
+                "Range uses the fuel left in the tank. It starts with the EPA combined rating and learns from this car’s driving history. \(learning) No reserve is deducted."
         case .tripDistance:
             return "Distance from vehicle speed while connected. Gaps in readings are skipped."
         case .tripFuel:

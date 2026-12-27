@@ -4,11 +4,12 @@ struct ConnectionView: View {
     @Environment(VehicleSession.self) private var session
 
     var body: some View {
+        @Bindable var session = session
         Form {
             Section {
                 if session.source == .obd {
                     Picker(
-                        "Vehicle",
+                        "Profile",
                         selection: Binding(get: { session.vehicle }, set: session.selectVehicle)
                     ) {
                         ForEach(Vehicle.allCases, id: \.self) { vehicle in
@@ -27,6 +28,25 @@ struct ConnectionView: View {
                         value: session.preferences.units == .us
                             ? "18.5 US gal" : "\(Int(capacity)) L")
                 }
+                NavigationLink("Vehicle Information") {
+                    VehicleInformationView()
+                }
+                .accessibilityIdentifier("vehicleInformation")
+            } footer: {
+                if session.source == .obd {
+                    if let vin = session.identity.vin {
+                        Text(
+                            vin.vehicle == session.vehicle
+                                ? "Profile identified from the VIN."
+                                : session.vehicle == .generic
+                                    ? "Using standard readings for this vehicle."
+                                    : "Using the profile you chose for this vehicle.")
+                    } else {
+                        Text(
+                            "The app checks the VIN when you connect. If it’s unavailable, it uses the profile selected here."
+                        )
+                    }
+                }
             }
             if session.source == .simulation {
                 Section("Simulation") {
@@ -34,11 +54,7 @@ struct ConnectionView: View {
                         session.select(.obd)
                     }
                     .accessibilityIdentifier("endSimulation")
-                    Picker(
-                        "Drive",
-                        selection: Binding(
-                            get: { session.preferences.drive }, set: session.setDrive)
-                    ) {
+                    Picker("Drive", selection: $session.preferences.drive) {
                         ForEach(Drive.allCases, id: \.self) { Text($0.rawValue) }
                     }
                     Toggle(
@@ -47,6 +63,12 @@ struct ConnectionView: View {
                             get: { session.simulatedFault }, set: session.setSimulatedFault)
                     )
                     .accessibilityIdentifier("simulateFault")
+                    Toggle(
+                        "Simulate Warning Lights",
+                        isOn: Binding(
+                            get: { session.simulatedWarnings }, set: session.setSimulatedWarnings)
+                    )
+                    .accessibilityIdentifier("simulateWarnings")
                 }
             } else {
                 adapterSection
@@ -76,11 +98,16 @@ struct ConnectionView: View {
                         }
                     }
                 }
-                if session.state == .offline && !session.adapter.scanning {
-                    Button("Try Again") { session.scanForAdapters() }
+                if session.issue == .unauthorized,
+                    let settings = URL(string: UIApplication.openSettingsURLString)
+                {
+                    Link("Open Settings", destination: settings)
+                } else if session.canRetryConnection {
+                    Button("Retry Connection") { session.scanForAdapters() }
                         .accessibilityIdentifier("retryConnection")
                 }
                 Button("Try Simulation") { session.select(.simulation) }
+                    .accessibilityIdentifier("startSimulation")
             }
             if session.adapterID != nil {
                 Button("Forget Adapter", role: .destructive) { session.forgetAdapter() }
@@ -88,9 +115,11 @@ struct ConnectionView: View {
         } header: {
             Text("Adapter")
         } footer: {
-            Text(
-                "While parked, turn on the ignition and select your CX once. Accept pairing within five minutes of powering it on. Car Dashboard reconnects while open and only reads vehicle data."
-            )
+            if session.issue != .unavailable {
+                Text(
+                    "While parked, turn on the ignition and select your CX once. Accept pairing within five minutes of powering it on. Car Dashboard reconnects when you open the app and only reads vehicle data."
+                )
+            }
         }
     }
 }

@@ -5,7 +5,7 @@ struct ContentView: View {
     @State private var session: VehicleSession
     @State private var tab = Page.dashboard
 
-    private enum Page { case dashboard, all, settings }
+    private enum Page { case dashboard, diagnostics, settings }
 
     init() {
         #if DEBUG
@@ -18,7 +18,9 @@ struct ContentView: View {
                 return
             }
         #endif
-        _session = State(initialValue: VehicleSession(snapshotURL: VehicleSnapshot.file))
+        _session = State(
+            initialValue: VehicleSession(
+                snapshotURL: VehicleSnapshot.file, historyStore: VehicleHistory.localStore))
     }
 
     var body: some View {
@@ -27,8 +29,8 @@ struct ContentView: View {
             {
                 Dashboard()
             }
-            Tab("All", systemImage: "list.bullet.rectangle", value: Page.all) {
-                AllReadings()
+            Tab("Diagnostics", systemImage: "list.bullet.rectangle", value: Page.diagnostics) {
+                DiagnosticsView()
             }
             Tab("Settings", systemImage: "gearshape", value: Page.settings) {
                 SettingsView()

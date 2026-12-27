@@ -12,39 +12,59 @@ struct ReadingDetail: View {
         let widget = DashboardWidget(metric)
         let selected = session.preferences.widgets.contains(widget)
         List {
-            Section {
-                VStack(alignment: .leading, spacing: 14) {
-                    HStack(alignment: .firstTextBaseline) {
-                        AnimatedValue(metric.format(reading?.value, units), value: reading?.value)
+            if metric == .tirePressure {
+                TireDetails()
+            } else if metric == .gear {
+                Section {
+                    GearDisplay(
+                        gear: session.gear, color: session.preferences.color.tint, large: true
+                    )
+                    .frame(height: 226)
+                } header: {
+                    SourceLabel().textCase(nil)
+                } footer: {
+                    Text("Shows the selector position. Drive can use any of the six forward gears.")
+                }
+            } else {
+                Section {
+                    VStack(alignment: .leading, spacing: 14) {
+                        HStack(alignment: .firstTextBaseline) {
+                            AnimatedValue(
+                                metric.format(reading?.value, units), value: reading?.value
+                            )
                             .font(.system(size: 56, weight: .semibold, design: .rounded))
                             .monospacedDigit()
-                        if metric != .tripCost {
-                            Text(metric.unit(units))
-                                .font(.title3.weight(.medium)).foregroundStyle(.secondary)
+                            if metric != .tripCost {
+                                Text(metric.unit(units))
+                                    .font(.title3.weight(.medium)).foregroundStyle(.secondary)
+                            }
+                        }
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.55)
+                        if let reading, reading.value != nil {
+                            HistoryChart(
+                                samples: reading.history, metric: metric, units: units,
+                                tint: session.preferences.color.tint)
+                        } else {
+                            Text(
+                                session.state == .live && !session.supported.contains(metric)
+                                    ? "This reading isn’t supported by the connected engine computer."
+                                    : metric == .tripCost
+                                        && session.preferences.pricePerLiter == nil
+                                        ? "Enter a fuel price in Settings."
+                                        : metric == .estimatedRange
+                                            ? "Waiting for the fuel level."
+                                            : metric == .economy
+                                                ? "Waiting for enough trip data."
+                                                : "No current reading."
+                            )
+                            .foregroundStyle(.secondary)
                         }
                     }
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.55)
-                    if let reading, reading.value != nil {
-                        HistoryChart(
-                            samples: reading.history, metric: metric, units: units,
-                            tint: session.preferences.color.tint)
-                    } else {
-                        Text(
-                            session.state == .live && !session.supported.contains(metric)
-                                ? "This reading isn’t supported by the connected engine computer."
-                                : metric == .tripCost && session.preferences.pricePerLiter == nil
-                                    ? "Enter a fuel price in Settings."
-                                    : metric == .estimatedRange || metric == .economy
-                                        ? "Waiting for enough trip data."
-                                        : "No current reading."
-                        )
-                        .foregroundStyle(.secondary)
-                    }
+                    .padding(.vertical, 8)
+                } header: {
+                    SourceLabel().textCase(nil)
                 }
-                .padding(.vertical, 8)
-            } header: {
-                SourceLabel().textCase(nil)
             }
             if let samples = reading?.history, !samples.isEmpty {
                 Section("Last minute") {
@@ -77,8 +97,11 @@ struct ReadingDetail: View {
             }
             Section {
                 if metric.isCalculated {
+                    if metric == .estimatedRange, reading?.value != nil {
+                        LabeledContent("Based on", value: session.rangeBasis.rawValue)
+                    }
                     Text(session.calculationDescription(metric))
-                    if metric != .fuelRemaining {
+                    if metric != .fuelRemaining && metric != .estimatedRange {
                         Button("Reset Trip") { confirmingReset = true }
                             .confirmationDialog(
                                 "Reset all trip measurements?", isPresented: $confirmingReset
@@ -86,8 +109,6 @@ struct ReadingDetail: View {
                                 Button("Reset Trip", role: .destructive) { session.resetTrip() }
                             }
                     }
-                } else {
-                    LabeledContent("OBD-II request", value: metric.pidText)
                 }
                 if let updated = reading?.updatedAt {
                     LabeledContent("Last update") { Text(updated, style: .time) }

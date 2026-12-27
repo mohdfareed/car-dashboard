@@ -11,21 +11,33 @@ enum OBD {
         case autoProtocol = "ATSP0"
     }
 
+    enum Information: UInt8 {
+        case supported = 0
+        case vin = 2
+        case calibration = 4
+        case verification = 6
+        case computer = 10
+    }
+
     // Commands are constructed here. There is no free-form terminal or code-clearing service.
     enum Request: Equatable {
         case setup(Setup)
         case current(UInt8)
+        case information(Information)
         case codes(CodeGroup)
         case freezeFrame(UInt8)
+        case camry(CamryCommand)
 
         var text: String {
             switch self {
             case .setup(let command): command.rawValue
             case .current(let pid): String(format: "01%02X", pid)
+            case .information(let item): String(format: "09%02X", item.rawValue)
             case .freezeFrame(let pid): String(format: "02%02X00", pid)
             case .codes(.stored): "03"
             case .codes(.pending): "07"
             case .codes(.permanent): "0A"
+            case .camry(let command): command.rawValue
             }
         }
 
@@ -38,7 +50,7 @@ enum OBD {
     }
 
     // The CX returns 11-bit ISO-TP frames with headers on. Keep partial replies separate per ECU.
-    static func messages(_ reply: String) -> [UInt16: [UInt8]] {
+    static func messages(_ reply: String, from source: UInt16? = nil) -> [UInt16: [UInt8]] {
         var result = [UInt16: [UInt8]]()
         var partial = [UInt16: (length: Int, next: UInt8, payload: [UInt8])]()
         for line in reply.split(whereSeparator: \.isNewline) {
@@ -46,7 +58,8 @@ enum OBD {
                 .filter { !$0.isWhitespace && $0 != ">" }
             guard (5...19).contains(hex.count), hex.count % 2 == 1,
                 hex.allSatisfy(\.isHexDigit),
-                let ecu = UInt16(hex.prefix(3), radix: 16), (0x7E8...0x7EF).contains(ecu)
+                let ecu = UInt16(hex.prefix(3), radix: 16),
+                source.map({ $0 == ecu }) ?? (0x7E8...0x7EF).contains(ecu)
             else { continue }
             var data = hex.dropFirst(3)
             var bytes = [UInt8]()

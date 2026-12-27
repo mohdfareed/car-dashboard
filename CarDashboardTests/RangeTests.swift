@@ -5,38 +5,76 @@ import Testing
 
 @MainActor
 struct RangeTests {
-    @Test func integratesFuelAndDistance() throws {
-        var estimate = Trip()
-        let start = Date.now
-        func sample(_ second: Int, speed: Double? = 90, rate: Double? = 9, level: Double? = 50)
-            -> Double?
-        {
-            estimate.sample(
-                speed: speed, rate: rate, level: level, capacity: 70,
-                at: start.addingTimeInterval(Double(second)))
-        }
-        #expect(sample(0) == nil)
-        #expect(sample(3) == nil)
-        let range = try #require(sample(6))
-        #expect(abs(range - 350) < 0.001)
-        #expect(abs(Metric.estimatedRange.convert(range, .us) - 217.48) < 0.01)
-        let idle = try #require(sample(7, speed: 0, rate: 1))
-        #expect(idle > 0 && idle < range)
-        #expect(sample(8, rate: nil) == nil)
-        #expect(sample(9) == nil)
-        #expect(sample(15) == nil)
-        #expect(sample(16, level: 0) == 0)
-        #expect(sample(17, level: 101) == nil)
+    @Test func firstEstimateUsesTheRatedEconomyAndNeedsATank() throws {
+        let estimate = RangeEstimate()
+        let initial = try #require(estimate.kilometers(remaining: 3.785411784, vehicle: .camry))
+        #expect(abs(Metric.estimatedRange.convert(initial, .us) - 23) < 0.0001)
+        #expect(estimate.kilometers(remaining: nil, vehicle: .camry) == nil)
+        #expect(estimate.kilometers(remaining: 0, vehicle: .camry) == 0)
+        #expect(estimate.kilometers(remaining: 35, vehicle: .generic) == nil)
+        #expect(Trip.remaining(level: 101, capacity: 70) == nil)
     }
 
-    @Test func noEstimateFromIdleOrZeroFlow() {
+    @Test func longerDrivesConvergeAndStopsAndGapsDoNotEraseHistory() throws {
+        var trip = Trip()
+        var estimate = RangeEstimate()
+        let start = Date.now
+        func sample(_ second: Int, speed: Double? = 90, rate: Double? = 6) {
+            estimate.learn(
+                trip.sample(speed: speed, rate: rate, at: start.addingTimeInterval(Double(second))))
+        }
+        func range() throws -> Double {
+            try #require(estimate.kilometers(remaining: 35, vehicle: .camry))
+        }
+        let initial = try range()
+        for t in 0...600 { sample(t) }
+        let firstLiter = try range()
+        #expect(abs(firstLiter - (initial + 525) / 2) < 0.001)
+        for t in 601...5400 { sample(t) }
+        let settled = try range()
+        #expect(abs(settled - (initial * 0.1 + 525 * 0.9)) < 0.001)
+        #expect(settled > firstLiter)
+        sample(5401, speed: 0, rate: 1)
+        sample(5402, speed: 0, rate: 1)
+        let stopped = try range()
+        #expect(stopped < settled && stopped > settled - 0.1)
+        sample(5403, rate: nil)
+        sample(5404)
+        sample(5470)
+        #expect(try range() == stopped)
+    }
+
+    @Test func smoothingTracksFuelBurnAndAcceptsRefillsAndEmptyImmediately() throws {
+        let start = Date.now
+        var estimate = RangeEstimate()
+        func tank(_ remaining: Double?, _ second: Int, used: Double = 0) -> Double? {
+            estimate.updateTank(
+                remaining: remaining, capacity: 70,
+                measuredAt: start.addingTimeInterval(Double(second)), consumed: used)
+        }
+        #expect(tank(35, 0) == 35)
+        #expect(tank(35, 0, used: 0.01) == 34.99)
+        let bounce = try #require(tank(37, 1))
+        #expect(bounce > 34.99 && bounce < 35.1)
+        #expect(tank(65, 2) == 65)
+        #expect(tank(6, 3) == 6)
+        #expect(tank(3, 4) == 3)
+        #expect(tank(0, 5) == 0)
+        #expect(tank(nil, 6) == nil)
+        #expect(tank(4, 7) == 4)
+        #expect(tank(9, 70) == 9)
+    }
+
+    @Test func idleOrZeroFlowAloneCannotReplaceTheRating() throws {
         for (speed, rate) in [(0.0, 1.0), (100.0, 0.0)] {
-            var estimate = Trip()
-            for second in 0...30 {
-                #expect(
-                    estimate.sample(
-                        speed: speed, rate: rate, level: 80, capacity: 70,
-                        at: Date(timeIntervalSince1970: Double(second))) == nil)
+            var trip = Trip()
+            var estimate = RangeEstimate()
+            let initial = try #require(estimate.kilometers(remaining: 56, vehicle: .camry))
+            for second in 0...90 {
+                estimate.learn(
+                    trip.sample(
+                        speed: speed, rate: rate, at: Date(timeIntervalSince1970: Double(second))))
+                #expect(estimate.kilometers(remaining: 56, vehicle: .camry) == initial)
             }
         }
     }
@@ -56,6 +94,45 @@ struct RangeTests {
         #expect(session.supported.isEmpty)
         session.activate()
         #expect(session.state == .offline)
+    }
+
+    @Test func cityRangeStartsImmediatelyAndResetDoesNotRefillOrForget() throws {
+        let suite = UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        let session = VehicleSession(defaults: defaults, source: .simulation)
+        defer {
+            session.stop()
+            defaults.removePersistentDomain(forName: suite)
+        }
+        session.activate()
+        let start = try #require(session.readings[.speed]?.updatedAt)
+        let initial = try #require(session.readings[.fuelRemaining]?.value)
+        #expect(session.rangeBasis == .rated)
+        #expect(session.readings[.estimatedRange]?.value != nil)
+        for second in 1...128 {
+            let t = Double(second)
+            session.sampleSimulation(seconds: t, at: start.addingTimeInterval(t))
+        }
+        let remaining = try #require(session.readings[.fuelRemaining]?.value)
+        let spent = try #require(session.readings[.tripFuel]?.value)
+        let range = try #require(session.readings[.estimatedRange]?.value)
+        #expect(abs(initial - remaining - spent) < 0.00001)
+        let distance = try #require(session.readings[.tripDistance]?.value)
+        let rated = try #require(Vehicle.camry.ratedKmPerLiter)
+        #expect(abs(range - remaining * (distance + rated) / (spent + 1)) < 0.00001)
+        #expect(session.rangeBasis == .learning)
+        session.preferences.drive = .idle
+        session.sampleSimulation(seconds: 129, at: start.addingTimeInterval(129))
+        #expect(session.gear == .park)
+        #expect(session.readings[.estimatedRange]?.value != nil)
+        let parked = try #require(session.readings[.fuelRemaining]?.value)
+        let parkedRange = session.readings[.estimatedRange]?.value
+        #expect(parked < remaining)
+        session.resetTrip()
+        #expect(session.readings[.estimatedRange]?.value == parkedRange)
+        session.sampleSimulation(seconds: 130, at: start.addingTimeInterval(130))
+        #expect(session.readings[.fuelRemaining]?.value == parked)
+        #expect(session.readings[.estimatedRange]?.value == parkedRange)
     }
 
     @Test func everyDecoderUsesCorrectScaleAndLength() throws {
@@ -95,7 +172,7 @@ struct RangeTests {
 }
 
 extension RangeTests {
-    @Test func rangeRequiresVehicleCapacityAndAllInputs() async throws {
+    @Test func ratedRangeNeedsCapacityAndLevelButLearningNeedsFlow() async throws {
         let suite = UUID().uuidString
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -122,8 +199,13 @@ extension RangeTests {
             #expect(session.supported.contains(.fuel))
             session.selectVehicle(.camry)
             #expect(session.supported.contains(.fuelRemaining))
-            #expect(session.supported.contains(.estimatedRange) == hasFlow)
-            #expect((session.readings[.estimatedRange] != nil) == hasFlow)
+            #expect(session.supported.contains(.estimatedRange))
+            #expect(session.supported.contains(.economy) == hasFlow)
+            #expect(session.readings[.estimatedRange]?.value == nil)
+            session.recordSensor(.fuel, value: 50)
+            #expect(session.readings[.estimatedRange]?.value != nil)
+            session.recordSensor(.fuel, value: nil)
+            #expect(session.readings[.estimatedRange]?.value == nil)
             session.selectVehicle(.generic)
             #expect(session.readings[.estimatedRange] == nil)
             #expect(session.readings[.fuelRemaining] == nil)
@@ -149,16 +231,13 @@ extension RangeTests {
         var trip = Trip()
         let start = Date.now
         for t in [0.0, 4, 8, 300] {
-            let range = trip.sample(
-                speed: 90, rate: 9, level: nil, capacity: 70, at: start.addingTimeInterval(t))
-            #expect(range == nil)
+            trip.sample(speed: 90, rate: 9, at: start.addingTimeInterval(t))
         }
         #expect(abs(trip.distance - 0.2) < 0.0001)
         #expect(abs(trip.fuel - 0.02) < 0.0001)
         let economy = try #require(trip.economy)
         #expect(abs(Metric.economy.convert(economy, .us) - 23.52) < 0.01)
-        trip.sample(
-            speed: 90, rate: nil, level: 50, capacity: 70, at: start.addingTimeInterval(304))
+        trip.sample(speed: 90, rate: nil, at: start.addingTimeInterval(304))
         #expect(abs(trip.distance - 0.3) < 0.0001)
         #expect(trip.economy == economy)
         #expect(Trip.remaining(level: 50, capacity: 70) == 35)
