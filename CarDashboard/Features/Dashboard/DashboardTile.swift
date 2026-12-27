@@ -101,7 +101,7 @@ private struct NumericTile: View {
         let color = session.preferences.color
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .firstTextBaseline, spacing: 4) {
-                AnimatedValue(metric.format(value, units), value: value)
+                AnimatedValue(metric.dashboardValue(value, units), value: value)
                     .font(
                         large
                             ? .system(size: 76, weight: .semibold, design: .rounded)

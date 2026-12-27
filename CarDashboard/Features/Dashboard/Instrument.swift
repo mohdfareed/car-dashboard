@@ -1,6 +1,14 @@
 import SwiftUI
 
 extension Metric {
+    func dashboardValue(_ value: Double?, _ units: DisplayUnits) -> String {
+        guard self == .rpm, let value, value.rounded() >= 1_000 else {
+            return format(value, units)
+        }
+        // Match the tachometer ticks while keeping small changes at idle visible.
+        return (value / 1_000).formatted(.number.precision(.fractionLength(1))) + "k"
+    }
+
     fileprivate func fraction(_ value: Double?, _ units: DisplayUnits) -> Double? {
         guard let value else { return nil }
         let range = scale(units)
@@ -61,7 +69,7 @@ struct Instrument: View {
                 )
                 .animation(reduceMotion ? nil : .linear(duration: 0.22), value: fraction)
                 VStack(spacing: -size * 0.012) {
-                    AnimatedValue(metric.format(value, units), value: value)
+                    AnimatedValue(metric.dashboardValue(value, units), value: value)
                         .font(.system(size: size * 0.267, weight: .semibold, design: .rounded))
                         .monospacedDigit()
                         .tracking(-size * 0.012)

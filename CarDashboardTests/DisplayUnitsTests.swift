@@ -5,6 +5,17 @@ import Testing
 
 @MainActor
 struct DisplayUnitsTests {
+    @Test func tachometerUsesThousandsWithoutRoundingDiagnosticReadings() {
+        let rpm = Metric.rpm
+        #expect(rpm.dashboardValue(nil, .us) == "—")
+        #expect(rpm.dashboardValue(725, .us) == rpm.format(725, .us))
+        #expect(
+            rpm.dashboardValue(1_000, .us) == 1.0.formatted(.number.precision(.fractionLength(1)))
+                + "k")
+        #expect(rpm.dashboardValue(2_423, .metric) == 2.4.formatted() + "k")
+        #expect(rpm.format(2_423, .metric, includingUnit: true) == "2423 rpm")
+    }
+
     @Test func systemRespectsPhonePreferencesIndependentlyOfRegion() {
         let preferences = Preferences()
         #expect(preferences.units == .system)
