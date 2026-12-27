@@ -27,6 +27,11 @@ struct SettingsView: View {
                         .padding(.vertical, 4)
                     }
                     .accessibilityIdentifier("vehicle")
+                    NavigationLink {
+                        AlertsView()
+                    } label: {
+                        Label("Alerts", systemImage: "bell.badge")
+                    }
                 }
                 Section("Dashboard") {
                     NavigationLink {

@@ -202,7 +202,7 @@ struct Dashboard: View {
     }
 }
 
-private struct WidgetButton: View {
+struct WidgetButton: View {
     @Environment(VehicleSession.self) private var session
     let widget: DashboardWidget
     let large: Bool

@@ -53,11 +53,3 @@ extension DialColor {
         }
     }
 }
-
-#Preview {
-    let session = VehicleSession(source: .simulation)
-    ContentView()
-        .environment(session)
-        .onAppear { session.activate() }
-        .onDisappear { session.stop() }
-}

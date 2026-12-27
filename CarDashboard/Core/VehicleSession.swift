@@ -38,6 +38,8 @@ final class VehicleSession {
     private(set) var identity = VehicleIdentity()
     private(set) var savedVehicle: SavedVehicle?
     private var connectedProfile: Vehicle?
+    private let notifications: AlertNotifications?
+    private var alertMonitor = AlertMonitor()
     var vehicle: Vehicle {
         source == .simulation ? .camry : connectedProfile ?? preferences.vehicle ?? .generic
     }
@@ -72,6 +74,9 @@ final class VehicleSession {
     private func identify(_ info: VehicleIdentity) {
         identity = info
         savedVehicle = info.vin.flatMap(history.match)
+        alertMonitor = AlertMonitor()
+        alertMonitor.notified = Set(
+            (savedVehicle?.notifiedAlerts ?? []).compactMap(VehicleAlert.init(rawValue:)))
         // An unfamiliar VIN must never inherit the fallback profile of another car.
         connectedProfile = info.vin.map { savedVehicle?.vehicle ?? $0.vehicle ?? .generic }
         estimate = RangeEstimate(
@@ -94,6 +99,7 @@ final class VehicleSession {
     func forgetVehicle(_ saved: SavedVehicle) {
         if defaults.data(forKey: "snapshotVehicle") == saved.key { clearSnapshot() }
         if savedVehicle === saved {
+            alertMonitor = AlertMonitor()
             savedVehicle = nil
             estimate = RangeEstimate()
             tires?.order = nil
@@ -159,6 +165,23 @@ final class VehicleSession {
         readings[.estimatedRange]?.record(range, at: now)
     }
 
+    private func recordAlert(_ alert: VehicleAlert, _ value: Double?, complete: Bool = true) {
+        guard source == .obd, state == .live, let value else { return }
+        let previous = alertMonitor.notified
+        let send = alertMonitor.record(
+            alert, value: value, settings: preferences.alerts, complete: complete,
+            authorized: notifications?.authorized == true)
+        if previous != alertMonitor.notified, let savedVehicle {
+            savedVehicle.notifiedAlerts = alertMonitor.notified.map(\.rawValue).sorted()
+            history.save()
+        }
+        if send { notifications?.post(alert, message: alert.message(value, units: units)) }
+    }
+
+    private func recordEngineAlert() {
+        if let light = diagnostics.readiness?.checkEngine { recordAlert(.engine, light ? 1 : 0) }
+    }
+
     var activeWarnings: [VehicleWarning] {
         var signs: [VehicleWarning] = []
         if diagnostics.readiness?.checkEngine == true { signs.append(.engine) }
@@ -166,6 +189,10 @@ final class VehicleSession {
         if warningLights?.brake == true { signs.append(.brake) }
         if warningLights?.slip == true { signs.append(.slip) }
         if warningLights?.airbag == true { signs.append(.airbag) }
+        for alert in VehicleAlert.allCases
+        where alert != .engine && alertMonitor.active.contains(alert) {
+            signs.append(alert.sign)
+        }
         return signs
     }
 
@@ -253,7 +280,21 @@ final class VehicleSession {
     var preferences: Preferences {
         didSet {
             preferences.save(to: defaults)
-            if preferences.color != oldValue.color || preferences.appearance != oldValue.appearance {
+            if preferences.alerts != oldValue.alerts {
+                let changed = preferences.alerts.changes(from: oldValue.alerts)
+                alertMonitor.reset(changed)
+                if source == .obd {
+                    for vehicle in history.vehicles {
+                        vehicle.notifiedAlerts?.removeAll { key in
+                            changed.contains { $0.rawValue == key }
+                        }
+                    }
+                    history.save()
+                    captureSnapshot()
+                }
+            }
+            if preferences.color != oldValue.color || preferences.appearance != oldValue.appearance
+            {
                 updateWidgetAppearance()
             }
             refreshUnits(priceChanged: preferences.pricePerLiter != oldValue.pricePerLiter)
@@ -343,8 +384,9 @@ final class VehicleSession {
 
     init(
         defaults: UserDefaults = .standard, source: Source = .obd, snapshotURL: URL? = nil,
-        historyStore: ModelContainer? = nil
+        historyStore: ModelContainer? = nil, notifications: AlertNotifications? = nil
     ) {
+        self.notifications = notifications
         history = VehicleHistory(store: historyStore)
         self.snapshotURL = snapshotURL
         self.defaults = defaults
@@ -375,6 +417,7 @@ final class VehicleSession {
     }
 
     func activate() {
+        if let notifications { Task { _ = await notifications.refresh() } }
         inBackground = false
         stoppedSince = nil
         refreshUnits()
@@ -452,6 +495,7 @@ final class VehicleSession {
     func stop(_ reason: ConnectionIssue? = nil, waitForDeparture: Bool = false) {
         saveHistory()
         saveSnapshot(final: true)
+        alertMonitor = AlertMonitor()
         identity = VehicleIdentity()
         savedVehicle = nil
         connectedProfile = nil
@@ -631,6 +675,9 @@ final class VehicleSession {
             if let sample {
                 tires = sample
                 supported.insert(.tirePressure)
+                let pressures = (sample.wheels ?? sample.sensors).compactMap(\.kPa)
+                recordAlert(.pressure, pressures.min(), complete: pressures.count >= 4)
+                captureSnapshot()
             }
             return
         }
@@ -693,6 +740,10 @@ final class VehicleSession {
         try await reader.prepare()
         let info = try await reader.identify()
         try Task.checkCancellation()
+        if let notifications {
+            _ = await notifications.refresh()
+            try Task.checkCancellation()
+        }
         identify(info)
         engineID = reader.ecu
         configure(reader.parameters.map(\.metric))
@@ -730,6 +781,7 @@ final class VehicleSession {
                 let update = try await reader.scan(includeFrame: diagnostics.scannedAt != nil)
                 try Task.checkCancellation()
                 diagnostics = update
+                recordEngineAlert()
                 captureSnapshot()
                 scanningCodes = false
                 lastReadiness = .now
@@ -740,6 +792,7 @@ final class VehicleSession {
                 let bytes = try await reader.current(1)
                 try Task.checkCancellation()
                 diagnostics.readiness = bytes.flatMap(OBD.readiness)
+                recordEngineAlert()
                 lastReadiness = .now
             }
             let next: OBD.Parameter?
@@ -762,6 +815,8 @@ final class VehicleSession {
                     clearSimulationPreview()
                     refreshDiagnostics()
                 }
+                if parameter.metric == .fuel { recordAlert(.fuel, value) }
+                if parameter.metric == .coolant { recordAlert(.coolant, value) }
                 captureSnapshot()
                 if samples >= 12 {
                     retried = false

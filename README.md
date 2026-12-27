@@ -70,6 +70,20 @@ After a scan, tap **Share** to choose where to send the report. It includes
 the vehicle profile, codes, emissions readiness and any freeze frame.
 The report excludes the VIN. The app never clears codes.
 
+### Alerts
+
+In **Settings → Alerts**, allow local notifications and choose the alerts
+you want. All start off. Low fuel uses a percentage. Check engine follows
+the reported lamp. Choose coolant and pressure limits for your vehicle.
+Thresholds apply across profiles. The widget also shows triggered signs.
+
+Fuel level can update in the background. Check engine and coolant need
+foreground readings. Tire pressure needs a successful parked scan. A missing
+reading cannot rearm an alert. Small fluctuations near a limit won't repeat
+notifications. Recognized vehicles remember alerts across connections.
+Without a saved vehicle, a new connection starts fresh. Simulation never
+sends notifications. Always follow the vehicle’s instruments.
+
 ### Camry diagnostics
 
 Select the Camry profile or start Simulation. In **Edit Dashboard**, add
@@ -152,6 +166,10 @@ See [OBDb’s request to get in touch before launch](https://github.com/OBDb/Toy
 - Fastlane 2.243.0 (optional, `brew install fastlane`)
 
 Open `CarDashboard.xcodeproj` and select the shared `CarDashboard` scheme.
+Open a Swift file in CarDashboard/Previews in Xcode’s canvas to preview
+screens, dashboard tiles or the Home Screen widget with sample data.
+The widget target also has a WidgetKit timeline preview.
+
 To install locally, select your paired iPhone as the destination and use
 **Product → Run** with automatic signing. The app and its WidgetKit
 extension must both have access to the App Group

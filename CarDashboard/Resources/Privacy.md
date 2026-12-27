@@ -6,6 +6,8 @@ The app checks the vehicle identification number (VIN) on your device. The full 
 
 The Home Screen widget receives your theme and gauge color, plus a dated summary that can include the profile name, fuel level, range, trip distance, fuel use, estimated fill and trip costs and reported warnings. The app also stores your adapter’s Bluetooth identifier, fallback profile, fuel price, dashboard layout and preferences. App data may be included in your device backups.
 
+Optional alerts are local notifications. A notification may show a reading on the Lock Screen. The app saves alert preferences and remembers which alerts it has already issued for recognized vehicles to avoid repeats.
+
 Trying Simulation creates a separate, labeled widget preview. It expires after five minutes and never replaces your saved vehicle summary or driving history.
 
 In Settings → Vehicle → Vehicle Information, choose Forget Vehicle to delete a car’s history and wheel assignments. Choose Forget Adapter to remove the saved connection and widget summary. Delete the app to remove its settings. Revoke Bluetooth access in Settings under Privacy & Security → Bluetooth.

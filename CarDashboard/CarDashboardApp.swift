@@ -1,4 +1,5 @@
 import SwiftUI
+import UserNotifications
 
 @main
 struct CarDashboardApp: App {
@@ -7,8 +8,9 @@ struct CarDashboardApp: App {
 
     init() {
         #if DEBUG
-            if ProcessInfo.processInfo.arguments.contains("-UITesting") {
-                let suite = "CarDashboard.UITests"
+            let preview = ProcessInfo.processInfo.environment["XCODE_RUNNING_FOR_PREVIEWS"] == "1"
+            if preview || ProcessInfo.processInfo.arguments.contains("-UITesting") {
+                let suite = preview ? "CarDashboard.Preview" : "CarDashboard.UITests"
                 let defaults = UserDefaults(suiteName: suite)!
                 defaults.removePersistentDomain(forName: suite)
                 _session = State(
@@ -16,8 +18,10 @@ struct CarDashboardApp: App {
                 return
             }
         #endif
+        UNUserNotificationCenter.current().delegate = AlertNotifications.shared
         let session = VehicleSession(
-            snapshotURL: VehicleSnapshot.file, historyStore: VehicleHistory.localStore)
+            snapshotURL: VehicleSnapshot.file, historyStore: VehicleHistory.localStore,
+            notifications: AlertNotifications.shared)
         _session = State(initialValue: session)
         // Core Bluetooth can launch the app before there is a visible window.
         session.restoreConnection()
