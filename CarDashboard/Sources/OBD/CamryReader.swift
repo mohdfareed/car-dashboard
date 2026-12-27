@@ -1,5 +1,21 @@
 import Foundation
 
+extension VehicleRequests {
+    static func camry(features: Set<AdapterFeature>) -> Self? {
+        // Confirming Park before the K-line switch also requires STPX.
+        guard features.contains(.stpx) else { return nil }
+        var requests = Self(
+            engineID: 0x7E8,
+            selector: { try await $0.gearSelector() },
+            fluid: { try await $0.transmissionTemperature() },
+            lights: { try await $0.warningLights() })
+        if features.contains(.stnKLine) {
+            requests.tires = { try await $0.readTires() }
+        }
+        return requests
+    }
+}
+
 // Closed list of CX settings and read-only requests. STPX scopes a CAN header to one request.
 enum CamryCommand: String {
     case selector = "STPX H:7E0,D:2125"

@@ -13,9 +13,7 @@ struct ConnectionView: View {
                         selection: Binding(get: { session.vehicle }, set: session.selectVehicle)
                     ) {
                         ForEach(Vehicle.allCases, id: \.self) { vehicle in
-                            Text(
-                                vehicle == .generic ? "Generic OBD-II" : "2010 Toyota Camry V6 (US)"
-                            ).tag(vehicle)
+                            Text(vehicle.profile.pickerTitle).tag(vehicle)
                         }
                     }
                 } else {
@@ -23,10 +21,13 @@ struct ConnectionView: View {
                 }
                 Text(session.vehicle.details).foregroundStyle(.secondary)
                 if let capacity = session.vehicle.tankLiters {
+                    let volume = capacity / session.units.litersPerFuelUnit
+                    let unit = session.units.system == .us ? "US gal" : "L"
                     LabeledContent(
                         "Fuel tank",
-                        value: session.units.system == .us
-                            ? "18.5 US gal" : "\(Int(capacity)) L")
+                        value:
+                            "\(volume.formatted(.number.precision(.fractionLength(0...1)))) \(unit)"
+                    )
                 }
                 NavigationLink("Vehicle Information") {
                     VehicleInformationView()
@@ -81,7 +82,7 @@ struct ConnectionView: View {
     private var adapterSection: some View {
         @Bindable var session = session
         return Section {
-            LabeledContent("OBDLink CX") { SourceLabel() }
+            LabeledContent(session.adapter.name) { SourceLabel() }
             if let issue = session.issue {
                 Text(issue.localizedDescription).foregroundStyle(.secondary)
             }
@@ -111,7 +112,9 @@ struct ConnectionView: View {
                     .accessibilityIdentifier("startSimulation")
             }
             if session.adapterID != nil {
-                Toggle("Connect in Background", isOn: $session.preferences.connectInBackground)
+                if session.adapter.supportsBackground {
+                    Toggle("Connect in Background", isOn: $session.preferences.connectInBackground)
+                }
                 Button("Forget Adapter", role: .destructive) { session.forgetAdapter() }
             }
         } header: {
@@ -119,14 +122,12 @@ struct ConnectionView: View {
         } footer: {
             if session.adapterID != nil {
                 Text(
-                    session.preferences.connectInBackground
+                    session.adapter.supportsBackground && session.preferences.connectInBackground
                         ? "Car Dashboard can reconnect to this adapter and continue your trip while you use other apps. Background readings stop when the engine stops responding."
                         : "Leaving Car Dashboard disconnects the adapter and ends the trip."
                 )
             } else if session.issue != .unavailable {
-                Text(
-                    "While parked, turn on the ignition and select your CX. Accept pairing within five minutes of powering it on."
-                )
+                Text(session.adapter.pairingInstructions)
             }
         }
     }

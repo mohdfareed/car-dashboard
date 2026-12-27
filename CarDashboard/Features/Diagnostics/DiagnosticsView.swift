@@ -7,12 +7,12 @@ struct DiagnosticsView: View {
 
     private var results: [Metric] {
         Metric.allCases.filter { metric in
-            (!metric.isToyota || session.vehicle == .camry)
-                && (!metric.isCalculated || session.supported.contains(metric))
+            session.offers(metric)
                 && (!supportedOnly || session.state != .live || session.supported.contains(metric)
                     || metric == .tirePressure)
                 && (search.isEmpty || metric.name.localizedCaseInsensitiveContains(search)
-                    || metric.definition.category.rawValue.localizedCaseInsensitiveContains(search)
+                    || metric.definition.category.title(for: session.vehicle)
+                        .localizedCaseInsensitiveContains(search)
                     || metric.unit(session.units).localizedCaseInsensitiveContains(search))
         }
     }
@@ -20,7 +20,7 @@ struct DiagnosticsView: View {
     var body: some View {
         let readings = results
         let showWarnings =
-            session.vehicle == .camry
+            session.offersWarningLights
             && (search.isEmpty
                 || "Warning lights ABS brake slip traction control airbags SRS"
                     .localizedCaseInsensitiveContains(search))
@@ -73,8 +73,8 @@ struct DiagnosticsView: View {
                 }
                 ForEach(Category.allCases, id: \.self) { category in
                     let metrics = readings.filter { $0.definition.category == category }
-                    if !metrics.isEmpty || (category == .toyota && showWarnings) {
-                        Section(category.rawValue) {
+                    if !metrics.isEmpty || (category == .vehicle && showWarnings) {
+                        Section(category.title(for: session.vehicle)) {
                             ForEach(metrics) { metric in
                                 NavigationLink {
                                     ReadingDetail(metric: metric)
@@ -83,7 +83,7 @@ struct DiagnosticsView: View {
                                 }
                                 .accessibilityIdentifier("reading.\(metric.rawValue)")
                             }
-                            if category == .toyota && showWarnings {
+                            if category == .vehicle && showWarnings {
                                 NavigationLink {
                                     WarningLightsView()
                                 } label: {

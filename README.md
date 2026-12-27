@@ -164,14 +164,24 @@ in the same units. Display conversions happen at the view boundary.
 
 ```mermaid
 flowchart LR
-    CX[OBDLink CX] -->|Core Bluetooth| OBD[OBD-II reader]
+    CX[OBDLink CX] -->|Core Bluetooth| Adapter[Adapter connection]
+    Adapter --> OBD[OBD-II reader]
+    Profile[Vehicle profile] -->|Optional reads| OBD
     OBD --> Session[Vehicle session]
     Simulation --> Session
     Session <-->|Per vehicle totals| SwiftData
     Session --> Dashboard
     Session --> Diagnostics
-    Session -->|Dated readings| Widget[Vehicle Overview]
+    Session --> Store[Widget store]
+    Store -->|Dated readings| Widget[Vehicle Overview]
 ```
+
+The [adapter connection](CarDashboard/Sources/OBD/AdapterConnection.swift)
+remembers the paired device and handles retries. The OBDLink CX is the only
+hardware adapter implemented. [Vehicle profiles](CarDashboard/Core/VehicleProfile.swift)
+define VIN matches, specifications and optional diagnostics. The app enables
+vehicle-specific requests only when the adapter supports them and the engine
+address matches. The dashboard and Diagnostics share these availability rules.
 
 The [reader](CarDashboard/Sources/OBD) handles 11-bit CAN responses, discovers
 supported parameters and prioritizes dashboard readings. Commands to the CX

@@ -5,6 +5,9 @@ enum Drive: String, CaseIterable, Codable {
     case highway = "Highway"
     case idle = "Idle"
 
+    static let vehicle = Vehicle.camry
+    static let metrics = Metric.sensors + [.transmissionTemperature, .tirePressure, .gear]
+
     static let identity = VehicleIdentity(
         computer: "Engine control module", calibrations: ["SAMPLE-01"],
         verificationNumbers: ["1234ABCD"])

@@ -1,12 +1,16 @@
 import Foundation
 
 enum Category: String, CaseIterable {
-    case toyota = "Toyota"
+    case vehicle = "Vehicle"
     case driving = "Driving"
     case engine = "Engine"
     case air = "Air & throttle"
     case fuel = "Fuel"
     case exhaust = "Emissions"
+
+    func title(for vehicle: Vehicle) -> String {
+        self == .vehicle ? vehicle.profile.manufacturer ?? rawValue : rawValue
+    }
 }
 
 enum Metric: String, CaseIterable, Identifiable, Codable {
@@ -15,8 +19,8 @@ enum Metric: String, CaseIterable, Identifiable, Codable {
     static let calculated: [Metric] = [
         .estimatedRange, .fuelRemaining, .fillCost, .tripDistance, .tripFuel, .tripCost, .economy,
     ]
-    static let sensors = allCases.filter { !$0.isCalculated && !$0.isToyota }
-    var isToyota: Bool { definition.category == .toyota }
+    static let sensors = allCases.filter { !$0.isCalculated && !$0.isVehicleSpecific }
+    var isVehicleSpecific: Bool { definition.category == .vehicle }
     var isCalculated: Bool { Self.calculated.contains(self) }
     var usesFuelPrice: Bool { self == .fillCost || self == .tripCost }
     var usesFuelLevel: Bool {
@@ -61,12 +65,12 @@ enum Metric: String, CaseIterable, Identifiable, Codable {
 
     var definition: Definition {
         switch self {
-        case .gear: .init("Gear selector", .toyota, "transmission", "")
-        case .tirePressure: .init("Tire pressure", .toyota, "tirepressure", "kPa")
+        case .gear: .init("Gear selector", .vehicle, "transmission", "")
+        case .tirePressure: .init("Tire pressure", .vehicle, "tirepressure", "kPa")
         case .transmissionTemperature:
-            .init("Transmission fluid", .toyota, "thermometer.transmission", "°C", -40...160)
+            .init("Transmission fluid", .vehicle, "thermometer.transmission", "°C", -40...160)
         case .estimatedRange: .init("Estimated range", .fuel, "road.lanes", "km", 0...900)
-        case .fuelRemaining: .init("Fuel remaining", .fuel, "fuelpump.fill", "L", 0...70, digits: 1)
+        case .fuelRemaining: .init("Fuel remaining", .fuel, "fuelpump.fill", "L", digits: 1)
         case .fillCost:
             .init(
                 "Cost to fill", .fuel, "fuelpump", Locale.current.currencySymbol ?? "$", digits: 2)

@@ -14,7 +14,7 @@ struct DeveloperView: View {
                     } label: {
                         LabeledContent("Vehicle", value: session.connectionTitle)
                     }
-                    if session.vehicle == .camry && session.state == .live {
+                    if session.offers(.tirePressure) && session.state == .live {
                         NavigationLink {
                             ReadingDetail(metric: .tirePressure)
                         } label: {

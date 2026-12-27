@@ -5,15 +5,6 @@ enum Source: String {
     case obd = "OBD-II"
 }
 
-enum Vehicle: String, CaseIterable, Codable {
-    case generic, camry
-    var name: String { self == .camry ? "Toyota Camry" : "My Car" }
-    var details: String { self == .camry ? "2010 · 3.5L V6 · US" : "Standard OBD-II" }
-    var tankLiters: Double? { self == .camry ? 70 : nil }
-    // EPA combined rating for the US 2010 Camry 3.5 L automatic, in km per liter.
-    var ratedKmPerLiter: Double? { self == .camry ? 23 * 1.609344 / 3.785411784 : nil }
-}
-
 enum GearSelector: String, CaseIterable {
     case park = "P"
     case reverse = "R"

@@ -34,13 +34,6 @@ struct VIN: Equatable {
     }
 
     var vehicle: Vehicle? {
-        // Toyota 2GR-FE sedan, model year A (2010), Georgetown or Tsutsumi.
-        let model = value.prefix(8)
-        let yearAndPlant = value.dropFirst(9).prefix(2)
-        guard value.suffix(6).allSatisfy(\.isNumber) else { return nil }
-        switch (model, yearAndPlant) {
-        case ("4T1BK3EK", "AU"), ("JTNBK3EK", "A3"): return .camry
-        default: return nil
-        }
+        Vehicle.allCases.first { $0.profile.matches(self) }
     }
 }

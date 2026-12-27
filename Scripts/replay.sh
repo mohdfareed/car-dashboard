@@ -13,7 +13,7 @@ trap 'rm -rf "$work"' EXIT
 # Use the app's decoder sources, with no Bluetooth transport or app container.
 xcrun --sdk macosx swiftc -parse-as-library -o "$work/replay" \
     Scripts/Replay.swift CarDashboard/Sources/Recording/ConnectionTrace.swift \
-    CarDashboard/Sources/OBD/{OBD,OBDReader,Parameter,AdditionalParameter,VehicleInformation,CamryReader,CamrySignals}.swift \
-    CarDashboard/Core/{Diagnostics,Metric,TireSample,VehicleIdentity,VehicleAlerts}.swift \
+    CarDashboard/Sources/OBD/{OBD,OBDReader,Parameter,AdditionalParameter,VehicleInformation,VehicleRequests,CamryReader,CamrySignals}.swift \
+    CarDashboard/Core/{Diagnostics,Metric,TireSample,VehicleIdentity,VehicleProfile,VehicleAlerts}.swift \
     Shared/{DisplayUnits,VehicleSnapshot}.swift
 "$work/replay" "$1"

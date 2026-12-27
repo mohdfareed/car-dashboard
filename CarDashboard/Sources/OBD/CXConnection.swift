@@ -3,11 +3,12 @@ import Foundation
 
 // OBDLink CX serial service. iOS performs bonding when notifications are enabled.
 @Observable
-final class CXConnection: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
-    struct Device: Identifiable {
-        let id: UUID
-        let name: String
-    }
+final class CXConnection: NSObject, OBDAdapter, CBCentralManagerDelegate, CBPeripheralDelegate {
+    let name = "OBDLink CX"
+    let savedDeviceKey = "adapter"  // Preserve the original CX pairing.
+    let pairingInstructions =
+        "While parked, turn on the ignition and select your CX. Accept pairing within five minutes of powering it on."
+    let features: Set<AdapterFeature> = [.backgroundConnection, .stpx, .stnKLine]
 
     private static let service = CBUUID(string: "FFF0")
     private static let notify = CBUUID(string: "FFF1")
@@ -23,13 +24,11 @@ final class CXConnection: NSObject, CBCentralManagerDelegate, CBPeripheralDelega
     private var deadline: Task<Void, Never>?
     @ObservationIgnored private var nextCommand = ContinuousClock.now
 
-    private(set) var devices: [Device] = []
+    private(set) var devices: [AdapterDevice] = []
     private(set) var scanning = false
     private var preferred: UUID?
     @ObservationIgnored weak var recorder: SessionRecorder?
-    var onConnecting: (() -> Void)?
-    var onReady: ((UUID) -> Void)?
-    var onFailure: ((ConnectionIssue) -> Void)?
+    @ObservationIgnored var onEvent: ((AdapterEvent) -> Void)?
 
     // Scanning may already be in progress when the user starts a recording.
     func recordStatus() {
@@ -65,12 +64,12 @@ final class CXConnection: NSObject, CBCentralManagerDelegate, CBPeripheralDelega
         if selected == nil { deadline?.cancel() }
     }
 
-    func connect(_ device: Device) {
+    func connect(_ device: AdapterDevice) {
         guard let peripheral = peripherals[device.id], let central else { return }
         stopScanning()
         recorder?.log(.bluetooth, "Connecting")
         selected = peripheral
-        onConnecting?()
+        onEvent?(.connecting)
         setDeadline(.seconds(40), issue: .pairing)
         central.connect(peripheral)
     }
@@ -99,7 +98,7 @@ final class CXConnection: NSObject, CBCentralManagerDelegate, CBPeripheralDelega
         }
         recorder?.failed(issue, bytes: pending == nil ? 0 : buffer.count)
         close()
-        onFailure?(issue)
+        onEvent?(.failed(issue))
     }
 
     private func setDeadline(_ duration: Duration, issue: ConnectionIssue) {
@@ -179,12 +178,12 @@ final class CXConnection: NSObject, CBCentralManagerDelegate, CBPeripheralDelega
             preferred == nil || preferred == peripheral.identifier,
             let name = advertisementData[CBAdvertisementDataLocalNameKey] as? String
                 ?? peripheral.name,
-            name.localizedCaseInsensitiveContains("OBDLink CX"),
+            name.localizedCaseInsensitiveContains(self.name),
             peripherals[peripheral.identifier] == nil
         else { return }
         recorder?.log(.bluetooth, "Discovered CX", "RSSI \(rssi.intValue)")
         peripherals[peripheral.identifier] = peripheral
-        let device = Device(id: peripheral.identifier, name: name)
+        let device = AdapterDevice(id: peripheral.identifier, name: name)
         if preferred == device.id {
             connect(device)
         } else {
@@ -200,7 +199,7 @@ final class CXConnection: NSObject, CBCentralManagerDelegate, CBPeripheralDelega
     private func prepare(_ peripheral: CBPeripheral) {
         guard peripheral.delegate !== self else { return }
         stopScanning()
-        onConnecting?()
+        onEvent?(.connecting)
         setDeadline(.seconds(40), issue: .pairing)
         recorder?.log(.bluetooth, "Connected, discovering service")
         peripheral.delegate = self
@@ -262,7 +261,7 @@ final class CXConnection: NSObject, CBCentralManagerDelegate, CBPeripheralDelega
     private func ready(_ peripheral: CBPeripheral) {
         deadline?.cancel()
         recorder?.check(.bluetooth, true, "CX ready")
-        onReady?(peripheral.identifier)
+        onEvent?(.ready(peripheral.identifier))
     }
 
     func peripheral(

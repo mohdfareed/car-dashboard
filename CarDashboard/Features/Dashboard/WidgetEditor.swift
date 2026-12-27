@@ -30,11 +30,11 @@ struct WidgetEditor: View {
             ForEach(Category.allCases, id: \.self) { category in
                 let metrics = Metric.allCases.filter {
                     !$0.isCalculated && $0.definition.category == category
-                        && (!$0.isToyota || session.vehicle == .camry)
+                        && session.offers($0)
                         && !session.preferences.widgets.contains(DashboardWidget($0))
                 }
                 if !metrics.isEmpty {
-                    Section(category.rawValue) {
+                    Section(category.title(for: session.vehicle)) {
                         ForEach(metrics) { metric in row(metric, selected: false) }
                     }
                 }
@@ -61,10 +61,11 @@ struct WidgetEditor: View {
                     .foregroundStyle(selected ? Color.red : .green)
                 VStack(alignment: .leading) {
                     Text(metric.name)
-                    if metric.isToyota && session.vehicle != .camry {
-                        Text("Requires the Camry profile").font(.caption).foregroundStyle(
-                            .secondary)
-                    } else if metric.isToyota && session.state == .live
+                    if metric.isVehicleSpecific && !session.offers(metric) {
+                        Text("Requires a compatible vehicle and adapter").font(.caption)
+                            .foregroundStyle(
+                                .secondary)
+                    } else if metric.isVehicleSpecific && session.state == .live
                         && !session.supported.contains(metric)
                     {
                         Text("No reading yet").font(.caption).foregroundStyle(.secondary)

@@ -22,6 +22,9 @@ Check the source and project settings before assuming a design is implemented.
   root. Keep Zed tasks thin and share the scripts with terminal users.
 - Handle connections and signal decoding in each data source. Give SwiftUI
   views a common model so they stay independent of the adapter.
+- Implement hardware transports with `OBDAdapter` in `Sources/OBD`. Give each
+  its own saved-device key and opt in only to supported adapter features.
+  `AdapterConnection` owns pairing persistence and reconnects.
 - Keep the Dashboard, Diagnostics and Settings views in `CarDashboard/Features`.
   Both simulation and OBD-II feed `Core/VehicleSession.swift`. Use
   `Sources/OBD/OBD.swift` for read-only requests and test with synthetic
@@ -29,11 +32,14 @@ Check the source and project settings before assuming a design is implemented.
 - Match vehicles locally by validated VIN. Save per-car totals and wheel
   positions in SwiftData. Keep full VINs in memory and out of widgets,
   reports and logs. Simulation must never access real driving history.
-- Scope Toyota requests to the Camry profile. Keep the OBDb data attribution
-  in About and the README. Never infer wheel positions from sensor numbers.
+- Define vehicle specs, VIN matches and optional reads in `Core/VehicleProfile.swift`.
+  Keep Toyota commands in the Camry reader. `VehiclePolling` requires a matching
+  engine. Views use `session.offers` for eligibility and `session.supported` for
+  detected readings. Keep the OBDb attribution in About and the README.
+  Never infer wheel positions from sensor numbers.
 - Call in-app readings dashboard tiles and WidgetKit views Home Screen
-  widgets. Keep the temporary, labeled simulation preview separate from
-  the last real summary in `Shared/VehicleSnapshot.swift`.
+  widgets. `Core/WidgetStore.swift` saves a temporary, labeled simulation
+  preview separately from the last real `Shared/VehicleSnapshot.swift` summary.
 - Only reconnect to a saved CX in the background. Keep trip polling limited
   to trip inputs, enabled alerts and parked tire checks. Stop polling after
   engine shutdown. Automatic tire scans need fresh zero speed and Park.

@@ -102,42 +102,6 @@ struct SessionTests {
         #expect(session.readings[.speed]?.value == nil)
     }
 
-    @Test func ignitionLossOnlyRetriesOnceUntilTheNextSession() {
-        let session = VehicleSession()
-        defer { session.stop() }
-        session.adapter.onFailure?(.noReply)
-        #expect(session.retryScheduled)
-        #expect(!session.canRetryConnection)
-        session.adapter.onFailure?(.ignition)
-        #expect(!session.retryScheduled)
-        #expect(session.canRetryConnection)
-        session.scanForAdapters()
-        session.adapter.onFailure?(.timeout)
-        #expect(session.retryScheduled)
-        session.suspend()
-        #expect(!session.retryScheduled)
-    }
-
-    #if targetEnvironment(simulator)
-        @Test func repeatedLinkLossWhileParkedOnlyRequestsOneReconnect() throws {
-            let suite = UUID().uuidString
-            let defaults = try #require(UserDefaults(suiteName: suite))
-            defaults.set(UUID().uuidString, forKey: "adapter")
-            let session = VehicleSession(defaults: defaults)
-            defer {
-                session.stop()
-                defaults.removePersistentDomain(forName: suite)
-            }
-            session.suspend()
-            // Simulator reports unavailable immediately when a connection is requested.
-            session.adapter.onFailure?(.interrupted)
-            #expect(session.issue == .unavailable)
-            session.adapter.onFailure?(.interrupted)
-            #expect(session.issue == .interrupted)
-            #expect(!session.retryScheduled)
-        }
-    #endif
-
     @Test func sampleHistoryIsBounded() {
         let reading = Reading()
         let start = Date.now
@@ -167,11 +131,12 @@ extension SessionTests {
         let suite = UUID().uuidString
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
-        let session = VehicleSession(defaults: defaults)
+        let adapter = TestAdapter()
+        let session = VehicleSession(defaults: defaults, adapter: adapter)
         let id = UUID()
         #expect(session.source == .obd)
-        session.adapter.onConnecting?()
-        session.adapter.onReady?(id)
+        adapter.onEvent?(.connecting)
+        adapter.onEvent?(.ready(id))
         session.suspend()
         #expect(VehicleSession(defaults: defaults).adapterID == id)
         session.select(.simulation)

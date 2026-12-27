@@ -9,16 +9,15 @@ enum ConnectionIssue: LocalizedError {
         case .unavailable: "Bluetooth LE is unavailable. Use Simulation to preview the dashboard."
         case .unauthorized: "Allow Bluetooth for Car Dashboard in Settings."
         case .poweredOff: "Turn on Bluetooth to connect."
-        case .pairing:
-            "Couldn’t connect. For first pairing, reconnect the CX to power and accept the pairing prompt within five minutes."
-        case .missingService: "The selected device doesn’t have the OBDLink CX Bluetooth service."
+        case .pairing: "Couldn’t connect. Check the adapter’s pairing instructions and try again."
+        case .missingService: "The selected device doesn’t have the required Bluetooth service."
         case .adapter:
-            "The adapter didn’t accept its setup commands. Reconnect the OBDLink CX and try again."
+            "The adapter didn’t accept its setup commands. Reconnect the adapter and try again."
         case .ignition:
-            "No engine computer responded. Check that the ignition is on and the CX is firmly connected."
+            "No engine computer responded. Check that the ignition is on and the adapter is firmly connected."
         case .noReply: "The engine computer stopped responding. Check the ignition."
         case .timeout: "The adapter timed out. Check its power."
-        case .interrupted: "The Bluetooth connection ended. Move closer to the CX."
+        case .interrupted: "The Bluetooth connection ended. Move closer to the adapter."
         }
     }
 }

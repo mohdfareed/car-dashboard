@@ -16,7 +16,7 @@ struct TireDetails: View {
             } else {
                 Text("No tire readings").foregroundStyle(.secondary)
             }
-            if session.source == .obd && session.vehicle == .camry {
+            if session.source == .obd && session.offers(.tirePressure) {
                 if session.tireScan == .reading || session.tireScan == .requested {
                     HStack {
                         ProgressView()
@@ -35,8 +35,8 @@ struct TireDetails: View {
             }
             .textCase(nil)
         } footer: {
-            if session.vehicle != .camry {
-                Text("Tire pressure requires a supported vehicle profile.")
+            if !session.offers(.tirePressure) {
+                Text("Tire pressure requires a compatible vehicle and adapter.")
             } else if session.source == .obd {
                 if session.tireScan == .unavailable {
                     Text("No new pressures returned. This car may not support the tire request.")

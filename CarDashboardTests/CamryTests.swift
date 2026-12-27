@@ -279,6 +279,39 @@ struct CamryTests {
         #expect(VehicleSnapshot.forWidget(from: url) == nil)
     }
 
+    @Test func changingProfileDuringParkConfirmationDiscardsTheReply() async throws {
+        let suite = UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        let session = VehicleSession(defaults: defaults)
+        defer {
+            session.stop()
+            defaults.removePersistentDomain(forName: suite)
+        }
+        session.selectVehicle(.camry)
+        var switched = false
+        let reader = OBDReader { request in
+            switch request {
+            case .setup: return "OK"
+            case .current(0): return "7E8 06 41 00 00 08 00 00"
+            case .information(.supported), .codes: return "NO DATA"
+            case .current(0x0D):
+                if session.state == .live { throw ConnectionIssue.interrupted }
+                return "7E8 03 41 0D 00"
+            case .camry(.selector):
+                session.selectVehicle(.generic)
+                session.selectVehicle(.camry)
+                switched = true
+                return "7E8 06 61 25 00 00 00 80"
+            default: throw ConnectionIssue.adapter
+            }
+        }
+        await #expect(throws: ConnectionIssue.interrupted) { try await session.poll(using: reader) }
+        #expect(switched)
+        #expect(session.gear == nil)
+        #expect(!session.supported.contains(.gear))
+        #expect(session.tireScan == .idle)
+    }
+
     @Test func anotherEngineCannotQueueCamryRequests() async throws {
         let suite = UUID().uuidString
         let defaults = try #require(UserDefaults(suiteName: suite))

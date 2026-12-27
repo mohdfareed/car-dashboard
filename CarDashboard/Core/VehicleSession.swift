@@ -1,21 +1,5 @@
 import Foundation
 import SwiftData
-import WidgetKit
-
-extension VehicleSnapshot {
-    fileprivate mutating func apply(_ units: DisplayUnits, price: Double?) {
-        self.units = units
-        // Leave earlier snapshots' numbers and labels together until a fresh reading arrives.
-        guard let trip else { return }
-        distanceUnit = Metric.tripDistance.unit(units)
-        distance = trip.distanceKilometers.map { Metric.tripDistance.format($0, units) }
-        range = trip.rangeKilometers.map { Metric.estimatedRange.format($0, units) }
-        fillCost = Trip.cost(liters: trip.litersToFill, pricePerLiter: price)
-            .map { Metric.fillCost.format($0, units) }
-        tripCost = Trip.cost(liters: trip.litersUsed, pricePerLiter: price)
-            .map { Metric.tripCost.format($0, units) }
-    }
-}
 
 enum ConnectionState: String {
     case offline = "Disconnected"
@@ -29,32 +13,30 @@ enum ConnectionState: String {
 final class VehicleSession {
     let recorder: SessionRecorder
     let history: VehicleHistory
+    let adapter: AdapterConnection
     private(set) var identity = VehicleIdentity()
     private(set) var savedVehicle: SavedVehicle?
     private var connectedProfile: Vehicle?
     private let notifications: AlertNotifications?
     private var alertMonitor = AlertMonitor()
     var vehicle: Vehicle {
-        source == .simulation ? .camry : connectedProfile ?? preferences.vehicle ?? .generic
+        source == .simulation ? Drive.vehicle : connectedProfile ?? preferences.vehicle ?? .generic
     }
     @ObservationIgnored private var lastCheckpoint = Date.distantPast
     @ObservationIgnored private var trip = Trip()
     private(set) var estimate = RangeEstimate()
     var rangeBasis: RangeEstimate.Basis { estimate.basis }
-    @ObservationIgnored private let snapshotURL: URL?
-    private var previewURL: URL? { VehicleSnapshot.previewFile(for: snapshotURL) }
-    @ObservationIgnored private var lastSave: Date?
-    @ObservationIgnored private var latestSnapshot: VehicleSnapshot?
+    private let widget: WidgetStore?
 
     var usesAirFlow: Bool {
-        vehicle == .camry && !supported.contains(.fuelRate) && supported.contains(.airFlow)
+        vehicle.profile.estimatesFuelFromAirFlow && !supported.contains(.fuelRate)
+            && supported.contains(.airFlow)
     }
 
     func selectVehicle(_ vehicle: Vehicle) {
         guard source == .obd, vehicle != self.vehicle else { return }
         recorder.log(.session, "Selected profile", vehicle.rawValue)
-        clearSnapshot()
-        clearVehicleReadings()
+        widget?.clear()
         if identity.vin != nil {
             connectedProfile = vehicle
             savedVehicle?.profile = vehicle.rawValue
@@ -63,6 +45,7 @@ final class VehicleSession {
             preferences.vehicle = vehicle
             estimate = RangeEstimate()
         }
+        resetVehicleReadings()
         resetTrip()
     }
 
@@ -77,10 +60,8 @@ final class VehicleSession {
         estimate = RangeEstimate(
             distance: savedVehicle?.distance ?? 0, fuel: savedVehicle?.fuel ?? 0)
         lastCheckpoint = .now
-        if snapshotURL != nil,
-            savedVehicle == nil || defaults.data(forKey: "snapshotVehicle") != savedVehicle?.key
-        {
-            clearSnapshot()
+        if let widget, savedVehicle == nil || widget.vehicleKey != savedVehicle?.key {
+            widget.clear()
         }
     }
 
@@ -92,7 +73,7 @@ final class VehicleSession {
     }
 
     func forgetVehicle(_ saved: SavedVehicle) {
-        if defaults.data(forKey: "snapshotVehicle") == saved.key { clearSnapshot() }
+        if widget?.vehicleKey == saved.key { widget?.clear() }
         if savedVehicle === saved {
             alertMonitor = AlertMonitor()
             savedVehicle = nil
@@ -105,8 +86,7 @@ final class VehicleSession {
 
     func resetTrip() {
         trip = Trip()
-        latestSnapshot = nil
-        lastSave = nil
+        widget?.resetTrip()
         for metric in Metric.calculated {
             supported.remove(metric)
             readings[metric] = nil
@@ -227,19 +207,10 @@ final class VehicleSession {
         return signs
     }
 
-    // Retain the last good sample through the missed replies that signal a disconnect.
     private func captureSnapshot() {
-        guard snapshotURL != nil, source == .obd, state == .live else { return }
-        let date = Date.now
-        if let latestSnapshot, date.timeIntervalSince(latestSnapshot.date) < 1,
-            latestSnapshot.signs == activeWarnings
-        {
-            return
-        }
-        if let snapshot = makeSnapshot(name: vehicle.name, at: date) {
-            let changed = (latestSnapshot?.signs ?? []) != snapshot.signs
-            latestSnapshot = snapshot
-            if changed { saveSnapshot(final: true) }
+        guard source == .obd, state == .live else { return }
+        widget?.capture(warnings: activeWarnings, vehicleKey: savedVehicle?.key) { date in
+            makeSnapshot(name: vehicle.name, at: date)
         }
     }
 
@@ -259,50 +230,11 @@ final class VehicleSession {
         return snapshot
     }
 
-    private func saveSnapshot(final: Bool = false) {
-        guard let snapshotURL, let snapshot = latestSnapshot else { return }
-        if let lastSave,
-            snapshot.date == lastSave || (!final && snapshot.date.timeIntervalSince(lastSave) < 300)
-        {
-            return
-        }
-        guard (try? snapshot.save(to: snapshotURL)) != nil else { return }
-        defaults.set(savedVehicle?.key, forKey: "snapshotVehicle")
-        lastSave = snapshot.date
-        reloadWidget()
-    }
-
     private func showSimulationPreview() {
-        guard state == .simulation, let previewURL,
-            let preview = makeSnapshot(name: "Simulation", at: .now),
-            (try? preview.save(to: previewURL)) != nil
-        else { return }
-        reloadWidget()
+        guard state == .simulation else { return }
+        widget?.showPreview(makeSnapshot(name: "Simulation", at: .now))
     }
 
-    private func clearSimulationPreview() {
-        guard let previewURL, (try? FileManager.default.removeItem(at: previewURL)) != nil
-        else { return }
-        reloadWidget()
-    }
-
-    private func clearSnapshot() {
-        latestSnapshot = nil
-        lastSave = nil
-        guard let snapshotURL else { return }
-        defaults.removeObject(forKey: "snapshotVehicle")
-        try? FileManager.default.removeItem(at: snapshotURL)
-        if let previewURL { try? FileManager.default.removeItem(at: previewURL) }
-        reloadWidget()
-    }
-
-    private func reloadWidget() {
-        if let snapshotURL, snapshotURL == VehicleSnapshot.file {
-            WidgetCenter.shared.reloadTimelines(ofKind: VehicleSnapshot.kind)
-        }
-    }
-
-    let adapter = CXConnection()
     private let defaults: UserDefaults
     private(set) var units: DisplayUnits
     var preferences: Preferences {
@@ -328,19 +260,10 @@ final class VehicleSession {
             }
             if preferences.color != oldValue.color || preferences.appearance != oldValue.appearance
             {
-                updateWidgetAppearance()
+                widget?.updateAppearance(preferences)
             }
             refreshUnits(priceChanged: preferences.pricePerLiter != oldValue.pricePerLiter)
         }
-    }
-
-    private func updateWidgetAppearance() {
-        guard let snapshotURL else { return }
-        let style = DashboardAppearance(theme: preferences.appearance, color: preferences.color)
-        guard style != DashboardAppearance.load(beside: snapshotURL),
-            (try? style.save(beside: snapshotURL)) != nil
-        else { return }
-        reloadWidget()
     }
 
     func refreshUnits(for locale: Locale = .current, priceChanged: Bool = false) {
@@ -351,44 +274,23 @@ final class VehicleSession {
             for metric in supported where metric.usesFuelPrice { readings[metric] = Reading() }
             updateCosts(at: .now)
         }
-        latestSnapshot?.apply(updated, price: preferences.pricePerLiter)
-        updateWidgetSummary()
-    }
-
-    private func updateWidgetSummary() {
-        for case let url? in [snapshotURL, previewURL] {
-            guard let saved = VehicleSnapshot.load(from: url) else { continue }
-            var snapshot = saved
-            snapshot.apply(units, price: preferences.pricePerLiter)
-            guard snapshot != saved else { continue }
-            if (try? snapshot.save(to: url)) != nil { reloadWidget() }
-        }
+        widget?.updateSummary(units: units, price: preferences.pricePerLiter)
     }
 
     private(set) var source: Source
     private(set) var state = ConnectionState.offline
-    private(set) var issue: ConnectionIssue?
-    private(set) var adapterID: UUID?
+    var issue: ConnectionIssue? { adapter.issue }
+    var adapterID: UUID? { adapter.savedID }
     @ObservationIgnored private var inBackground = false
     @ObservationIgnored private var stoppedSince: Date?
-    @ObservationIgnored private var waitingForReturn = false
     private var canConnectInBackground: Bool {
-        adapterID != nil && preferences.connectInBackground
+        adapter.supportsBackground && adapterID != nil && preferences.connectInBackground
     }
-    @ObservationIgnored private var retried = false
-    private(set) var retryScheduled = false
+    var retryScheduled: Bool { adapter.retryScheduled }
     var canRetryConnection: Bool {
-        source == .obd && state == .offline && !adapter.scanning && !retryScheduled
-            && issue != .unavailable && issue != .unauthorized && issue != .poweredOff
+        source == .obd && state == .offline && adapter.canRetry
     }
-    var connectionTitle: String {
-        if retryScheduled { return "Retrying connection…" }
-        if adapter.scanning {
-            if !adapter.devices.isEmpty { return "Choose an adapter" }
-            return adapterID == nil ? "Searching for OBDLink CX" : "Waiting for OBDLink CX"
-        }
-        return state.rawValue
-    }
+    var connectionTitle: String { adapter.status ?? state.rawValue }
     private(set) var diagnostics = Diagnostics()
     private(set) var supported: Set<Metric> = []
     private(set) var readings: [Metric: Reading] = [:]
@@ -401,19 +303,33 @@ final class VehicleSession {
     private(set) var tires: TireSample?
     enum TireScanState { case idle, requested, reading, complete, unavailable }
     private(set) var tireScan = TireScanState.idle
-    @ObservationIgnored private var parkedScan = ParkedScan()
+    private var engineID: UInt16?
+    private var vehiclePolling: VehiclePolling?
+
+    // Before detection the picker can describe the selected profile. Only a matched
+    // engine gets a polling schedule. A successful read is still needed for 'supported'.
+    private var vehicleRequests: VehicleRequests? {
+        if engineID != nil { return vehiclePolling?.requests }
+        return vehicle.profile.requests(adapter.features)
+    }
+
+    func offers(_ metric: Metric) -> Bool {
+        if metric.isCalculated { return supported.contains(metric) }
+        guard metric.isVehicleSpecific else { return true }
+        if source == .simulation { return Drive.metrics.contains(metric) }
+        return vehicleRequests?.includes(metric) == true
+    }
+
+    var offersWarningLights: Bool {
+        source == .simulation || vehicleRequests?.lights != nil
+    }
 
     var displayedTires: TireSample? {
         if let tires { return tires }
-        guard source == .obd, vehicle == .camry else { return nil }
+        guard source == .obd, offers(.tirePressure) else { return nil }
         return savedVehicle?.lastTires
     }
 
-    private var engineID: UInt16?
-    private var canPollCamry: Bool { vehicle == .camry && engineID == 0x7E8 }
-    @ObservationIgnored private var nextSelector = Date.distantPast
-    @ObservationIgnored private var nextFluid = Date.distantPast
-    @ObservationIgnored private var nextWarnings = Date.distantPast
     var focusedMetric: Metric?
     var showingDiagnostics = false {
         didSet {
@@ -430,32 +346,42 @@ final class VehicleSession {
     init(
         defaults: UserDefaults = .standard, source: Source = .obd, snapshotURL: URL? = nil,
         historyStore: ModelContainer? = nil, notifications: AlertNotifications? = nil,
-        recorder: SessionRecorder = SessionRecorder()
+        recorder: SessionRecorder = SessionRecorder(),
+        adapter transport: (any OBDAdapter)? = nil
     ) {
         self.recorder = recorder
+        let transport = transport ?? CXConnection()
+        adapter = AdapterConnection(transport: transport, defaults: defaults, recorder: recorder)
         self.notifications = notifications
         history = VehicleHistory(store: historyStore)
-        self.snapshotURL = snapshotURL
+        widget = snapshotURL.map { WidgetStore(url: $0, defaults: defaults) }
         self.defaults = defaults
         let saved = Preferences.load(from: defaults)
         preferences = saved
         units = saved.displayUnits()
         self.source = source
-        adapterID = defaults.string(forKey: "adapter").flatMap(UUID.init(uuidString:))
-        adapter.recorder = recorder
-        adapter.onConnecting = { [weak self] in self?.state = .connecting }
-        adapter.onReady = { [weak self] id in
-            guard let self, source == .obd, state == .connecting else { return }
-            if let adapterID, adapterID != id {
-                clearSnapshot()
+        transport.onEvent = { [weak self] event in self?.handle(event) }
+        widget?.updateSummary(units: units, price: preferences.pricePerLiter)
+        widget?.updateAppearance(preferences)
+    }
+
+    private func handle(_ event: AdapterEvent) {
+        guard source == .obd else { return }
+        switch event {
+        case .connecting:
+            if state == .offline { state = .connecting }
+        case .ready(let id):
+            guard state == .connecting else { return }
+            guard !inBackground || (canConnectInBackground && id == adapterID) else {
+                stop()
+                return
             }
-            adapterID = id
-            defaults.set(id.uuidString, forKey: "adapter")
+            if let adapterID, adapterID != id { widget?.clear() }
+            adapter.remember(id)
             startOBD()
+        case .failed(let reason):
+            connectionFailed(reason)
         }
-        adapter.onFailure = { [weak self] issue in self?.connectionFailed(issue) }
-        updateWidgetSummary()
-        updateWidgetAppearance()
     }
 
     private func recordSettings() {
@@ -500,7 +426,7 @@ final class VehicleSession {
         inBackground = false
         stoppedSince = nil
         refreshUnits()
-        if source == .obd { clearSimulationPreview() }
+        if source == .obd { widget?.clearPreview() }
         guard state == .offline, !adapter.scanning, !retryScheduled else { return }
         if source == .simulation {
             simulate()
@@ -524,9 +450,9 @@ final class VehicleSession {
             simulatedWarnings = false
             if canConnectInBackground { scanForAdapters() }
         } else if canConnectInBackground && !retryScheduled {
-            // Keep both a pending CX connection and an active trip across app switches.
+            // Keep both a pending connection and an active trip across app switches.
             saveHistory()
-            saveSnapshot(final: true)
+            widget?.save(final: true)
         } else {
             stop()
         }
@@ -534,9 +460,8 @@ final class VehicleSession {
 
     func forgetAdapter() {
         stop()
-        clearSnapshot()
-        adapterID = nil
-        defaults.removeObject(forKey: "adapter")
+        widget?.clear()
+        adapter.forget()
         scanForAdapters()
     }
 
@@ -549,30 +474,9 @@ final class VehicleSession {
         } else if tireScan == .reading {
             recorder.check(.tires, false, "Scan interrupted")
         }
-        let engineSilent = reason == .ignition || reason == .noReply
-        // Stop all serial traffic when parked. With the existing BLE link left idle, iOS
-        // can still report departure without repeatedly waking the CX by reconnecting.
-        let waitForDeparture = canConnectInBackground && engineSilent && (inBackground || retried)
-        stop(reason, waitForDeparture: waitForDeparture)
-        if reason == .interrupted, adapterID != nil {
-            // Wait once for the saved CX. Repeated drops while parked must not wake it again.
-            guard !waitingForReturn else { return }
-            recorder.log(.session, "Waiting for adapter to return")
-            waitingForReturn = true
-            beginScan()
-            return
-        }
-        guard !inBackground, !retried,
-            [.ignition, .noReply, .timeout, .interrupted].contains(reason)
-        else { return }
-        retried = true
-        recorder.log(.session, "Retry in 5 seconds")
-        retryScheduled = true
-        task = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(5))
-            guard !Task.isCancelled else { return }
-            self?.beginScan()
-        }
+        endTrip()
+        adapter.recover(
+            from: reason, inBackground: inBackground, allowBackground: canConnectInBackground)
     }
 
     func select(_ source: Source) {
@@ -585,53 +489,44 @@ final class VehicleSession {
         activate()
     }
 
-    func stop(_ reason: ConnectionIssue? = nil, waitForDeparture: Bool = false) {
-        recorder.log(
-            .session, waitForDeparture ? "Polling stopped" : "Disconnected",
-            reason?.localizedDescription)
+    func stop(_ reason: ConnectionIssue? = nil) {
+        endTrip()
+        adapter.disconnect(reason)
+    }
+
+    private func endTrip() {
         saveHistory()
-        saveSnapshot(final: true)
+        widget?.save(final: true)
         alertMonitor = AlertMonitor()
         identity = VehicleIdentity()
         savedVehicle = nil
         connectedProfile = nil
         estimate = RangeEstimate()
-        latestSnapshot = nil
-        lastSave = nil
+        widget?.resetTrip()
         task?.cancel()
         task = nil
-        retryScheduled = false
         expiry?.cancel()
         expiry = nil
-        if !waitForDeparture { adapter.close() }
         engineID = nil
         stoppedSince = nil
         state = .offline
-        issue = reason
         readings.removeAll()
         additional.removeAll()
         diagnostics = Diagnostics()
-        clearVehicleReadings()
+        resetVehicleReadings()
         supported.removeAll()
         scanningCodes = false
         scanRequested = false
     }
 
     func scanForAdapters() {
-        retried = false
-        waitingForReturn = false
-        beginScan()
-    }
-
-    private func beginScan() {
-        guard source == .obd else { return }
+        guard source == .obd, !inBackground || canConnectInBackground else { return }
         stop()
-        adapter.scan(preferred: adapterID)
+        adapter.scan()
     }
 
-    func connect(_ device: CXConnection.Device) {
-        guard source == .obd, state == .offline else { return }
-        issue = nil
+    func connect(_ device: AdapterDevice) {
+        guard source == .obd, state == .offline, !inBackground else { return }
         adapter.connect(device)
     }
 
@@ -666,7 +561,7 @@ final class VehicleSession {
         stop()
         state = .simulation
         identity = Drive.identity
-        configure(Metric.sensors + [.transmissionTemperature, .tirePressure, .gear])
+        configure(Drive.metrics)
         additional = Drive.additional
         refreshDiagnostics()
         #if DEBUG
@@ -717,7 +612,7 @@ final class VehicleSession {
         task = Task { [weak self] in
             guard let self else { return }
             do {
-                try await poll(using: OBDReader(exchange: adapter.exchange))
+                try await poll(using: adapter.reader())
             } catch {
                 if !Task.isCancelled {
                     let reason = error as? ConnectionIssue ?? .interrupted
@@ -728,23 +623,22 @@ final class VehicleSession {
         }
     }
 
-    private func clearVehicleReadings() {
+    private func resetVehicleReadings() {
+        vehiclePolling = engineID.flatMap {
+            VehiclePolling(requests: vehicle.profile.requests(adapter.features), engineID: $0)
+        }
         gear = nil
         warningLights = nil
         tires = nil
-        parkedScan = ParkedScan()
         tireScan = .idle
-        nextSelector = .distantPast
-        nextFluid = .distantPast
-        nextWarnings = .distantPast
-        for metric in Metric.allCases where metric.isToyota {
+        for metric in Metric.allCases where metric.isVehicleSpecific {
             supported.remove(metric)
             readings[metric] = nil
         }
     }
 
     var canReadTires: Bool {
-        state == .live && canPollCamry && readings[.speed]?.value == 0
+        state == .live && vehiclePolling?.requests.tires != nil && readings[.speed]?.value == 0
             && (gear == nil || gear == .park)
     }
 
@@ -753,7 +647,7 @@ final class VehicleSession {
     }
 
     func setTireOrder(_ order: [Int]?) {
-        guard vehicle == .camry, var sample = tires, source == .simulation || canReadTires else {
+        guard var sample = tires, source == .simulation || canReadTires else {
             return
         }
         sample.order = order
@@ -764,34 +658,26 @@ final class VehicleSession {
         history.save()
     }
 
-    private func readSelector(_ reader: OBDReader) async throws {
-        let selector = try await reader.gearSelector()
-        guard canPollCamry else { return }
-        recorder.check(.selector, selector != nil, selector?.name ?? "No valid reading")
-        gear = selector
-        if selector != nil { supported.insert(.gear) }
-        nextSelector = Date.now.addingTimeInterval(selector == nil ? 10 : 0.75)
-    }
-
     // Only a fresh speed reply can start this path. Confirm Park before switching protocols.
     private func checkParkedScan(_ reader: OBDReader, speed: Double) async throws {
-        let automatic = parkedScan.checkSelector(speed: speed, at: .now)
+        guard let polling = vehiclePolling else { return }
         let manual = tireScan == .requested && !inBackground
         if tireScan == .requested { tireScan = .idle }
-        guard speed == 0, automatic || manual else { return }
-        if !manual && gear == nil && nextSelector > .now { return }
-        try await readSelector(reader)
+        guard polling.shouldCheckPark(speed: speed, manual: manual, gear: gear) else { return }
+        let selector = try await polling.readSelector(reader)
+        try Task.checkCancellation()
+        guard polling === vehiclePolling else { return }
+        record(.selector(selector))
         guard canReadTires, gear == .park || (manual && !inBackground && gear == nil),
             let measured = readings[.speed]?.updatedAt, Date.now.timeIntervalSince(measured) < 3
         else { return }
         recorder.log(
             .session, manual ? "Manual tire scan" : "Automatic tire scan",
             inBackground ? "Background" : "Foreground")
-        parkedScan.started()
         tireScan = .reading
-        var sample = try await reader.readTires()
+        var sample = try await polling.readTires(reader)
         try Task.checkCancellation()
-        guard canPollCamry else { return }
+        guard polling === vehiclePolling else { return }
         tireScan = sample == nil ? .unavailable : .complete
         sample?.order = savedVehicle?.tireOrder ?? tires?.order
         guard let sample else {
@@ -809,14 +695,13 @@ final class VehicleSession {
         captureSnapshot()
     }
 
-    private func pollCamry(_ reader: OBDReader) async throws {
-        let due = min(nextSelector, nextFluid, nextWarnings)
-        guard due <= .now else { return }
-        if due == nextSelector {
-            try await readSelector(reader)
-        } else if due == nextFluid {
-            let temperature = try await reader.transmissionTemperature()
-            guard vehicle == .camry else { return }
+    private func record(_ update: VehiclePolling.Update) {
+        switch update {
+        case .selector(let selector):
+            recorder.check(.selector, selector != nil, selector?.name ?? "No valid reading")
+            gear = selector
+            if selector != nil { supported.insert(.gear) }
+        case .fluid(let temperature):
             recorder.check(
                 .fluid, temperature != nil, temperature == nil ? "No valid reading" : "Received")
             if let temperature { recorder.log(.decoded, "Transmission °C", String(temperature)) }
@@ -824,10 +709,7 @@ final class VehicleSession {
                 readings[.transmissionTemperature] = Reading()
             }
             readings[.transmissionTemperature]?.record(temperature)
-            nextFluid = Date.now.addingTimeInterval(temperature == nil ? 60 : 8)
-        } else {
-            let warnings = try await reader.warningLights()
-            guard vehicle == .camry else { return }
+        case .lights(let warnings):
             recorder.check(
                 .lamps, warnings != nil, warnings == nil ? "No valid reading" : "Received")
             if let warnings {
@@ -837,7 +719,6 @@ final class VehicleSession {
             }
             warningLights = warnings
             captureSnapshot()
-            nextWarnings = Date.now.addingTimeInterval(warnings == nil ? 60 : 5)
         }
     }
 
@@ -886,6 +767,7 @@ final class VehicleSession {
             .alert, "Notifications",
             notifications?.authorized == true ? "Authorized" : "Not authorized")
         engineID = reader.ecu
+        resetVehicleReadings()
         configure(reader.parameters.map(\.metric))
         additional = reader.additionalParameters
         // Clear stale values even if the adapter is busy or a request stalls.
@@ -894,8 +776,8 @@ final class VehicleSession {
                 try? await Task.sleep(for: .seconds(1))
                 guard !Task.isCancelled, let self else { return }
                 let now = Date.now
-                if now.timeIntervalSince(nextSelector) > 3 { gear = nil }
-                if now.timeIntervalSince(nextWarnings) > 10 { warningLights = nil }
+                if vehiclePolling?.selectorExpired(at: now) == true { gear = nil }
+                if vehiclePolling?.lightsExpired(at: now) == true { warningLights = nil }
                 var lostInput = false
                 for (metric, reading) in readings where !metric.isCalculated && reading.value != nil
                 {
@@ -958,34 +840,35 @@ final class VehicleSession {
             recordSensor(parameter.metric, value: value)
             if value != nil {
                 misses = 0
-                if waitingForReturn && engineOrVehicleMoving { waitingForReturn = false }
+                adapter.receivedSample(
+                    engineOrVehicleMoving: engineOrVehicleMoving, stable: samples >= 12)
                 if state != .live {
                     state = .live
-                    clearSimulationPreview()
+                    widget?.clearPreview()
                     refreshDiagnostics()
                 }
                 if parameter.metric == .fuel { recordAlert(.fuel, value) }
                 if parameter.metric == .coolant { recordAlert(.coolant, value) }
                 captureSnapshot()
-                if samples >= 12 {
-                    retried = false
-                    saveSnapshot()
-                }
+                if samples >= 12 { widget?.save() }
             } else {
                 misses += 1
                 if misses >= 6 { throw ConnectionIssue.noReply }
             }
             samples += 1
             if shouldEndBackgroundTrip() { throw ConnectionIssue.ignition }
-            if canPollCamry, parameter.metric == .speed, let value {
+            if parameter.metric == .speed, let value {
                 try await checkParkedScan(reader, speed: value)
             }
             if inBackground {
                 try await Task.sleep(for: .milliseconds(500))
                 continue
             }
-            if canPollCamry, value != nil, samples.isMultiple(of: 3) {
-                try await pollCamry(reader)
+            if value != nil, samples.isMultiple(of: 3), let polling = vehiclePolling,
+                let update = try await polling.next(reader)
+            {
+                try Task.checkCancellation()
+                if polling === vehiclePolling { record(update) }
             }
             // Extra parameters are only needed in Diagnostics. Keep polling the instruments between them.
             if !inBackground, showingDiagnostics, !additional.isEmpty, samples.isMultiple(of: 3) {
