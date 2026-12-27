@@ -58,3 +58,6 @@ Check the source and project settings before assuming a design is implemented.
   before incurring costs or releasing publicly.
 - Distinguish a successful build, an App Store Connect upload and a verified
   installation on the phone when reporting results.
+- Keep [internal TestFlight](README.md#internal-testflight) restricted to
+  verified `main` commits. Only the upload step receives Apple credentials.
+  Never sign PR artifacts or run the upload lane as a local check.

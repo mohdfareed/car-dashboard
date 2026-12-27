@@ -1,0 +1,22 @@
+{
+  "name": "Require iOS verification",
+  "target": "branch",
+  "enforcement": "active",
+  "conditions": {
+    "ref_name": { "include": ["refs/heads/main"], "exclude": [] }
+  },
+  "bypass_actors": [
+    { "actor_type": "User", "actor_id": 52881835, "bypass_mode": "always" }
+  ],
+  "rules": [
+    {
+      "type": "required_status_checks",
+      "parameters": {
+        "strict_required_status_checks_policy": true,
+        "required_status_checks": [
+          { "context": "iOS verification", "integration_id": 15368 }
+        ]
+      }
+    }
+  ]
+}

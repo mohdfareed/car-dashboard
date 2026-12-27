@@ -46,6 +46,49 @@ or run these commands from the repository root.
 Run prefers an already booted iPhone simulator. You can also pass a device
 UDID to select a specific simulator when several share the same name.
 
+### Verification
+
+Run `fastlane check`, `fastlane build` or `fastlane test` from the repository
+root to invoke the same scripts. Check uses Xcode’s `swift-format` and
+`typos`. Review the diff after `--fix`, especially changes to identifiers.
+Edit lanes in [.fastlane/Fastfile](.fastlane/Fastfile). Fastlane writes its
+latest report to `build/report.xml`.
+
+Open `Tests.xcresult` in Xcode for individual test results.
+Each test run saves it beside `xcodebuild.log` in a new `build/tests.*` folder.
+
+### Continuous integration
+
+[Verify](.github/workflows/verify.yml) runs `fastlane check` and `fastlane test`
+on pull requests to `main` and pushes to `main`. It uses Xcode 27.3 and an
+iPhone Duo running iOS 27.3. Test artifacts are kept for seven days.
+
+The [main branch ruleset](.github/main.ruleset.json) requires the GitHub
+Actions check `iOS verification` with a bypass for the maintainer. GitHub
+requires a separate ruleset import to enforce it. The bypass allows merging
+without waiting for tests. It doesn't skip the workflow.
+
+### Internal TestFlight
+
+[Internal TestFlight](.github/workflows/deploy.yml) follows a successful
+`Verify` push run on `main`. To retry an upload, run **Internal TestFlight**
+manually on `main`. Both paths check the latest push verification for that
+commit. A PR result or a manually run verification doesn't qualify.
+
+1. Register the bundle ID and team in [App.xcconfig](CarDashboard/App.xcconfig)
+   with Apple and create the matching app record in App Store Connect.
+2. Create an internal TestFlight group with automatic distribution and add
+   testers. Complete any required export compliance questions.
+3. In GitHub, restrict the `testflight` environment to the `main` branch.
+   Add an App Store Connect team API key with cloud signing and upload access
+   as environment secrets `ASC_KEY_ID`, `ASC_ISSUER_ID` and `ASC_PRIVATE_KEY`
+   (the full multiline contents of the downloaded .p8 file).
+
+`fastlane archive` builds an unsigned Release archive. `fastlane upload`
+uses Xcode cloud signing and uploads an internal-only build. Xcode manages
+the build number during upload. Check processing and distribution in
+App Store Connect before confirming installation in TestFlight.
+
 ### App icon
 
 The [Figma component](https://www.figma.com/design/5LJHGNLUzMT69D01qUabWU/Car-Dashboard?node-id=2-2)
@@ -57,7 +100,7 @@ in Git. Figma changes sync manually.
    Each transparent 1024 × 1024 frame preserves the layer’s position.
 2. Replace `Dial.svg` and `Needle.svg` in [AppIcon.icon/Assets](CarDashboard/Resources/AppIcon.icon/Assets)
    with the unchanged exports. In Finder, use **Show Package Contents** on
-   [AppIcon.icon](CarDashboard/AppIcon.icon).
+   [AppIcon.icon](CarDashboard/Resources/AppIcon.icon).
 3. The background is outside both exports. If it changed, match the Figma
    fill in Icon Composer. Check the material effects and appearance variants.
 4. Run `./Scripts/run.sh` and check the app and Home Screen. Commit the
