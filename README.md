@@ -168,9 +168,10 @@ requires a physical iPhone and CX.
 
 ### Continuous integration
 
-[Verify](.github/workflows/verify.yml) runs `fastlane check` and `fastlane test`
-on pull requests to `main` and pushes to `main`. It uses Xcode 27.3 and an
-iPhone Duo using the runner’s preinstalled iOS 27 runtime. Test artifacts
+[Continuous Integration](.github/workflows/verify.yml) runs `fastlane check`
+and `fastlane test` on pull requests and pushes to `main`. Xcode 27.3 uses
+the newest available iPhone Duo on the runner. If no Duo exists, `simctl`
+creates one with the newest compatible installed runtime. Test artifacts
 are kept for seven days.
 
 The [main branch ruleset](.github/main.ruleset.json) requires the GitHub
@@ -181,9 +182,10 @@ without waiting for tests. It doesn't skip the workflow.
 ### Internal TestFlight
 
 [Internal TestFlight](.github/workflows/deploy.yml) follows a successful
-`Verify` push run on `main`. To retry an upload, run **Internal TestFlight**
-manually on `main`. Both paths check the latest push verification for that
-commit. A PR result or a manually run verification doesn't qualify.
+**Continuous Integration** push run on `main`. To retry an upload, run
+**Internal TestFlight** manually on `main`. Both paths check the latest push
+verification for that commit. A PR result or a manually run verification
+doesn't qualify.
 
 1. Register the bundle ID and team in [App.xcconfig](CarDashboard/App.xcconfig)
    with Apple and create the matching app record in App Store Connect.

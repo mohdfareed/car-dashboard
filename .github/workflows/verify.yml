@@ -1,4 +1,4 @@
-name: Verify
+name: Continuous Integration
 
 on:
   pull_request:
@@ -28,9 +28,21 @@ jobs:
           brew install typos-cli
           fastlane check
 
-      - name: Prepare iPhone Duo
+      - name: Select iPhone Duo
+        shell: bash
         run: |
-          udid=$(xcrun simctl create 'CI Duo' com.apple.CoreSimulator.SimDeviceType.iPhone-Duo com.apple.CoreSimulator.SimRuntime.iOS-27-2)
+          type=com.apple.CoreSimulator.SimDeviceType.iPhone-Duo
+          # Prefer the newest installed Duo. A single iOS version can have multiple runtimes.
+          udid=$(xcrun simctl list -j | jq -r --arg type "$type" '
+            .devices as $devices
+            | .runtimes | sort_by(.version | split(".") | map(tonumber))
+            | first(reverse[] | select(.isAvailable) | $devices[.identifier][]?
+                    | select(.isAvailable and .deviceTypeIdentifier == $type) | .udid) // empty')
+          if [[ -z "$udid" ]]; then
+            # With no runtime argument, simctl chooses the newest compatible one.
+            udid=$(xcrun simctl create 'CI Duo' "$type")
+          fi
+          echo "Selected iPhone Duo $udid"
           echo "TEST_DESTINATION=platform=iOS Simulator,id=$udid" >> "$GITHUB_ENV"
 
       - name: Build and test
