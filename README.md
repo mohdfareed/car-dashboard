@@ -44,17 +44,19 @@ UDID to select a specific simulator when several share the same name.
 
 ### App icon
 
-1. Open [Car Dashboard in Figma](https://www.figma.com/design/efPtASI780Cxo9FSiTVMCv/Car-Dashboard?node-id=1-2)
-   and edit the vectors inside **Gauge**.
-   Keep the frame transparent and 1024 × 1024.
-2. Select **Gauge** and choose **Export Gauge** as SVG. Replace
-   [Gauge.svg](CarDashboard/AppIcon.icon/Assets/Gauge.svg) with the export.
-   The navy background in Figma is a preview. Change the app background in
-   [AppIcon.icon](CarDashboard/AppIcon.icon) using Icon Composer.
-3. Run `./Scripts/run.sh` and return to the simulator Home Screen to check
-   the icon. Commit the updated artwork with the app.
+Keep the Icon Composer document [AppIcon.icon](CarDashboard/AppIcon.icon)
+and its SVGs together in Git. The [Assets folder](CarDashboard/AppIcon.icon/Assets)
+inside the document is the only copy of the exported artwork.
 
-Builds use the files in Git. Figma edits only reach the app after export and rebuild.
+1. In Figma, export each foreground layer as an SVG from a transparent
+   1024 × 1024 frame. Keep the background and corner mask out of the export.
+2. For an existing layer, overwrite its SVG in
+   `CarDashboard/AppIcon.icon/Assets/` using the same filename. In Finder,
+   use **Show Package Contents** to reach it. For a new layer, drag the SVG
+   into Icon Composer and save the document.
+3. Check the background and appearances in Icon Composer. Run
+   `./Scripts/run.sh` to verify the icon in the app and on the Home Screen.
+   Commit the entire `.icon` document, including `icon.json` and its assets.
 
 ### Zed
 

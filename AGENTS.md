@@ -28,6 +28,8 @@ Check the source and project settings before assuming a design is implemented.
 
 ## Verification and delivery
 
+- Reuse a running simulator and incremental builds between edits. Prefer
+  SwiftUI previews for isolated layout checks. Relaunch only when needed.
 - Run checks relevant to the change. Report what passed and what still needs
   a simulator, iPhone, adapter or vehicle. Update the README when build,
   test or distribution commands change.
