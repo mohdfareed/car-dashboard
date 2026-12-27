@@ -1,7 +1,15 @@
 [
   {
+    "label": "Check",
+    "command": "Scripts/check.sh"
+  },
+  {
     "label": "Build",
     "command": "Scripts/build.sh"
+  },
+  {
+    "label": "Test on iPhone Duo",
+    "command": "Scripts/test.sh"
   },
   {
     "label": "Run",
@@ -9,8 +17,7 @@
   },
   {
     "label": "Run on iPhone Duo",
-    "command": "Scripts/run.sh",
-    "args": ["iPhone Duo"]
+    "command": "Scripts/run.sh 'iPhone Duo'"
   },
   {
     "label": "Open in Xcode",

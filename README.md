@@ -5,9 +5,10 @@ reading diagnostic trouble codes through an OBD-II adapter.
 
 ## Dependencies
 
-- Xcode 27.3 with the iOS 27.3 Simulator runtime
-- xcode-build-server v1.3.0 (optional, for Zed editor integration)
-- Fastlane (optional, for TestFlight delivery)
+- Xcode 27.3 with the iOS Simulator runtime
+- typos for spelling checks (`brew install typos-cli`)
+- xcode-build-server v1.3.0 (optional, `brew install xcode-build-server`)
+- Fastlane 2.243.0 (optional, `brew install fastlane`)
 
 ## Architecture
 
@@ -34,7 +35,10 @@ Open `CarDashboard.xcodeproj` and select the shared `CarDashboard` scheme,
 or run these commands from the repository root.
 
 ```sh
+./Scripts/check.sh              # Check Swift formatting, lint and spelling
+./Scripts/check.sh --fix        # Apply available fixes and recheck
 ./Scripts/build.sh              # Compile the app and both test targets
+./Scripts/test.sh               # Run both test targets on iPhone Duo
 ./Scripts/run.sh                # Build and launch on an available iPhone
 ./Scripts/run.sh "iPhone Duo"   # Choose a simulator by name
 ```
@@ -44,19 +48,20 @@ UDID to select a specific simulator when several share the same name.
 
 ### App icon
 
-Keep the Icon Composer document [AppIcon.icon](CarDashboard/AppIcon.icon)
-and its SVGs together in Git. The [Assets folder](CarDashboard/AppIcon.icon/Assets)
-inside the document is the only copy of the exported artwork.
+The [Figma component](https://www.figma.com/design/5LJHGNLUzMT69D01qUabWU/Car-Dashboard?node-id=2-2)
+is the source of truth for artwork and colors. Builds use the exported files
+in Git. Figma changes sync manually.
 
-1. In Figma, export each foreground layer as an SVG from a transparent
-   1024 × 1024 frame. Keep the background and corner mask out of the export.
-2. For an existing layer, overwrite its SVG in
-   `CarDashboard/AppIcon.icon/Assets/` using the same filename. In Finder,
-   use **Show Package Contents** to reach it. For a new layer, drag the SVG
-   into Icon Composer and save the document.
-3. Check the background and appearances in Icon Composer. Run
-   `./Scripts/run.sh` to verify the icon in the app and on the Home Screen.
-   Commit the entire `.icon` document, including `icon.json` and its assets.
+1. Edit the main component in Figma. Select the **Dial** and **Needle**
+   frames and export both as SVG using their existing export settings.
+   Each transparent 1024 × 1024 frame preserves the layer’s position.
+2. Replace `Dial.svg` and `Needle.svg` in [AppIcon.icon/Assets](CarDashboard/AppIcon.icon/Assets)
+   with the unchanged exports. In Finder, use **Show Package Contents** on
+   [AppIcon.icon](CarDashboard/AppIcon.icon).
+3. The background is outside both exports. If it changed, match the Figma
+   fill in Icon Composer. Check the material effects and appearance variants.
+4. Run `./Scripts/run.sh` and check the app and Home Screen. Commit the
+   updated `.icon` document with its assets.
 
 ### Zed
 
@@ -64,5 +69,6 @@ Install the Swift extension and `xcode-build-server`, then run
 `sh Scripts/setup.sh` once per checkout. It generates a local
 `buildServer.json` and builds all three targets for SourceKit.
 
-Use **task: spawn** for **Build**, **Run**, **Run on iPhone Duo** or
-**Open in Xcode**. Choose **Debug App** in the debugger to launch with LLDB.
+Use **task: spawn** for **Check**, **Build**, **Test on iPhone Duo**, **Run**,
+**Run on iPhone Duo** or **Open in Xcode**. Choose **Debug App** in
+the debugger to launch with LLDB.

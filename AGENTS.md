@@ -26,8 +26,26 @@ Check the source and project settings before assuming a design is implemented.
   Use synthetic or anonymized test data. Keep raw captures, vehicle identifiers
   and location history out of Git.
 
+## Design
+
+- Follow Apple's [Human Interface Guidelines](https://developer.apple.com/design/human-interface-guidelines/).
+  Prefer native SwiftUI controls, Dynamic Type, system spacing, materials
+  and motion. Use SF Symbols for interface icons where permitted.
+- In the app, use semantic colors and the system tint. Keep fixed color
+  values in artwork. Explain the need for any custom styling.
+- Use [Apple Design Resources](https://developer.apple.com/design/resources/)
+  for Figma templates and icon grids. Edit artwork and colors in
+  [Figma first](README.md#app-icon). Never hand-edit exported SVGs.
+  Compare fresh exports with `AppIcon.icon/Assets` and match the background
+  in Icon Composer.
+
 ## Verification and delivery
 
+- Run `./Scripts/check.sh` before tests. Use `--fix` only for intentional
+  formatting and spelling edits, then review the diff.
+- Run `./Scripts/test.sh` for Swift Testing and XCUIAutomation on iPhone Duo.
+  The Fastlane lanes call the same scripts. Keep the log and result bundle
+  together when diagnosing failures.
 - Reuse a running simulator and incremental builds between edits. Prefer
   SwiftUI previews for isolated layout checks. Relaunch only when needed.
 - Run checks relevant to the change. Report what passed and what still needs

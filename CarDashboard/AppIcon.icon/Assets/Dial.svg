@@ -1,27 +1,19 @@
 <svg width="1024" height="1024" viewBox="0 0 1024 1024" fill="none" xmlns="http://www.w3.org/2000/svg">
-<rect x="212.125" y="742.188" width="13" height="36" rx="4.94" transform="rotate(-123.75 212.125 742.188)" fill="#B6C2D3"/>
-<rect x="177.271" y="679.685" width="13" height="36" rx="4.94" transform="rotate(-112.5 177.271 679.685)" fill="#B6C2D3"/>
-<rect x="147" y="527.5" width="36" height="13" rx="4.94" fill="#B6C2D3"/>
-<rect x="152.745" y="469.167" width="13" height="36" rx="4.94" transform="rotate(-78.75 152.745 469.167)" fill="#B6C2D3"/>
-<rect x="204.902" y="336.621" width="13" height="36" rx="4.94" transform="rotate(-56.25 204.902 336.621)" fill="#B6C2D3"/>
-<rect x="249.31" y="280.502" width="13" height="36" rx="4.94" transform="rotate(-45 249.31 280.502)" fill="#B6C2D3"/>
-<rect x="366.315" y="199.271" width="13" height="36" rx="4.94" transform="rotate(-22.5 366.315 199.271)" fill="#B6C2D3"/>
-<rect x="434.417" y="177.281" width="13" height="36" rx="4.94" transform="rotate(-11.25 434.417 177.281)" fill="#B6C2D3"/>
-<rect x="576.833" y="174.745" width="13" height="36" rx="4.94" transform="rotate(11.25 576.833 174.745)" fill="#B6C2D3"/>
-<rect x="645.674" y="194.297" width="13" height="36" rx="4.94" transform="rotate(22.5 645.674 194.297)" fill="#B6C2D3"/>
-<rect x="765.498" y="271.31" width="13" height="36" rx="4.94" transform="rotate(45 765.498 271.31)" fill="#B6C2D3"/>
-<rect x="811.875" y="325.812" width="13" height="36" rx="4.94" transform="rotate(56.25 811.875 325.812)" fill="#B6C2D3"/>
-<rect x="868.719" y="456.417" width="13" height="36" rx="4.94" transform="rotate(78.75 868.719 456.417)" fill="#B6C2D3"/>
-<rect x="841" y="527.5" width="36" height="13" rx="4.94" fill="#B6C2D3"/>
-<rect x="851.703" y="667.674" width="13" height="36" rx="4.94" transform="rotate(112.5 851.703 667.674)" fill="#FF533D"/>
-<rect x="819.098" y="731.379" width="13" height="36" rx="4.94" transform="rotate(123.75 819.098 731.379)" fill="#FF533D"/>
-<rect x="268.048" y="810.479" width="46" height="102" rx="17.48" transform="rotate(-135 268.048 810.479)" fill="#F7FAFF"/>
-<rect x="155.558" y="628.351" width="46" height="102" rx="17.48" transform="rotate(-101.25 155.558 628.351)" fill="#F7FAFF"/>
-<rect x="163.211" y="414.422" width="46" height="102" rx="17.48" transform="rotate(-67.5 163.211 414.422)" fill="#F7FAFF"/>
-<rect x="288.426" y="240.797" width="46" height="102" rx="17.48" transform="rotate(-33.75 288.426 240.797)" fill="#F7FAFF"/>
-<rect x="489" y="166" width="46" height="102" rx="17.48" fill="#F7FAFF"/>
-<rect x="697.326" y="215.241" width="46" height="102" rx="17.48" transform="rotate(33.75 697.326 215.241)" fill="#F7FAFF"/>
-<rect x="843.186" y="371.923" width="46" height="102" rx="17.48" transform="rotate(67.5 843.186 371.923)" fill="#F7FAFF"/>
-<rect x="877.416" y="583.235" width="46" height="102" rx="17.48" transform="rotate(101.25 877.416 583.235)" fill="#FF533D"/>
-<rect x="788.479" y="777.952" width="46" height="102" rx="17.48" transform="rotate(135 788.479 777.952)" fill="#FF533D"/>
+<rect opacity="0.6" x="180.409" y="720.734" width="17.68" height="46.8" rx="8.84" transform="rotate(-118.125 180.409 720.734)" fill="#0088FF"/>
+<rect opacity="0.6" x="133.565" y="505.35" width="17.68" height="46.8" rx="8.84" transform="rotate(-84.375 133.565 505.35)" fill="#0088FF"/>
+<rect opacity="0.6" x="214.277" y="300.24" width="17.68" height="46.8" rx="8.84" transform="rotate(-50.625 214.277 300.24)" fill="#0088FF"/>
+<rect opacity="0.6" x="395.339" y="174.538" width="17.68" height="46.8" rx="8.84" transform="rotate(-16.875 395.339 174.538)" fill="#0088FF"/>
+<rect opacity="0.6" x="615.723" y="170.613" width="17.68" height="46.8" rx="8.84" transform="rotate(16.875 615.723 170.613)" fill="#0088FF"/>
+<rect opacity="0.6" x="801.146" y="289.789" width="17.68" height="46.8" rx="8.84" transform="rotate(50.625 801.146 289.789)" fill="#0088FF"/>
+<rect opacity="0.6" x="889.11" y="491.896" width="17.68" height="46.8" rx="8.84" transform="rotate(84.375 889.11 491.896)" fill="#0088FF"/>
+<rect opacity="0.6" x="849.964" y="708.811" width="17.68" height="46.8" rx="8.84" transform="rotate(118.125 849.964 708.811)" fill="#FF533D"/>
+<rect x="258.29" y="823.368" width="47.84" height="133.12" rx="23.92" transform="rotate(-135 258.29 823.368)" fill="#0088FF"/>
+<rect x="141.3" y="633.956" width="47.84" height="133.12" rx="23.92" transform="rotate(-101.25 141.3 633.956)" fill="#0088FF"/>
+<rect x="149.259" y="411.469" width="47.84" height="133.12" rx="23.92" transform="rotate(-67.5 149.259 411.469)" fill="#0088FF"/>
+<rect x="279.483" y="230.9" width="47.84" height="133.12" rx="23.92" transform="rotate(-33.75 279.483 230.9)" fill="#0088FF"/>
+<rect x="488.08" y="153.11" width="47.84" height="133.12" rx="23.92" fill="#0088FF"/>
+<rect x="704.739" y="204.321" width="47.84" height="133.12" rx="23.92" transform="rotate(33.75 704.739 204.321)" fill="#0088FF"/>
+<rect x="856.433" y="367.271" width="47.84" height="133.12" rx="23.92" transform="rotate(67.5 856.433 367.271)" fill="#0088FF"/>
+<rect x="892.033" y="587.035" width="47.84" height="133.12" rx="23.92" transform="rotate(101.25 892.033 587.035)" fill="#FF533D"/>
+<rect x="799.538" y="789.54" width="47.84" height="133.12" rx="23.92" transform="rotate(135 799.538 789.54)" fill="#FF533D"/>
 </svg>

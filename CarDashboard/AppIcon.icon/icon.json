@@ -1,6 +1,6 @@
 {
   "fill": {
-    "solid": "extended-srgb:0.00000,0.53333,1.00000,1.00000"
+    "solid": "extended-srgb:1.00000,1.00000,1.00000,1.00000"
   },
   "groups": [
     {
@@ -10,14 +10,6 @@
           "image-name": "Dial.svg",
           "name": "Dial"
         }
-      ],
-      "translucency-specializations": [
-        {
-          "value": {
-            "enabled": true,
-            "value": 0.6
-          }
-        }
       ]
     },
     {
@@ -25,14 +17,6 @@
         {
           "image-name": "Needle.svg",
           "name": "Needle"
-        }
-      ],
-      "translucency-specializations": [
-        {
-          "value": {
-            "enabled": true,
-            "value": 0.6
-          }
         }
       ]
     }

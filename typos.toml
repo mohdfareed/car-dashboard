@@ -1,4 +1,6 @@
-[default]
+[files]
+ignore-hidden = false
+extend-exclude = [".git", "*.xcodeproj", "*.icon"]
 
 [default.extend-words]
 UDID = "UDID"

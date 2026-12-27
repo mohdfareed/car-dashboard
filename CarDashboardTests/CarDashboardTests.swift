@@ -6,15 +6,16 @@
 //
 
 import Testing
+import UIKit
 
 @testable import CarDashboard
 
 struct CarDashboardTests {
 
-    @Test func example() async throws {
-        // Write your test here and use APIs like `#expect(...)` to check expected conditions.
-        // Swift Testing Documentation
-        // https://developer.apple.com/documentation/testing
+    @Test @MainActor
+    func primaryIconLoads() throws {
+        let image = try #require(AppIcon.image)
+        #expect(image.size.width > 0)
+        #expect(image.size.width == image.size.height)
     }
-
 }
