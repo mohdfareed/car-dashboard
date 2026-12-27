@@ -83,33 +83,25 @@ struct VehicleOverview: View {
     }
 
     private func fuelGauge(_ fuel: Double, diameter: CGFloat) -> some View {
-        let thickness = diameter * 0.14
-        let level = min(max(fuel / 100, 0), 1)
-        let percent = level.formatted(.percent.precision(.fractionLength(0)))
-        return ZStack {
-            Circle()
-                .strokeBorder(.tint, lineWidth: thickness)
-                .opacity(0.24)
-            if level > 0 {
-                Circle()
-                    .inset(by: thickness / 2)
-                    .trim(from: 0, to: level)
-                    .stroke(.tint, style: StrokeStyle(lineWidth: thickness, lineCap: .round))
-                    .rotationEffect(.degrees(-90))
-            }
+        Gauge(value: fuel, in: 0...100) {
+            Text("Fuel level")
+        } currentValueLabel: {
             VStack(spacing: 0) {
                 Image(systemName: "fuelpump.fill")
-                    .font(.system(size: diameter * 0.17))
-                    .foregroundStyle(.tint)
-                Text(percent)
-                    .font(.system(size: diameter * 0.21, weight: .semibold, design: .rounded))
+                    .font(.system(size: 11))
+                    .accessibilityHidden(true)
+                Text(fuel / 100, format: .percent.precision(.fractionLength(0)))
+                    .font(.system(size: 15, weight: .semibold, design: .rounded))
+                    .foregroundStyle(Color.primary)
             }
-            .frame(width: diameter * 0.57)
+        }
+        .gaugeStyle(.accessoryCircularCapacity)
+        .foregroundStyle(.tint)
+        // Scale the symbol and percentage together with the ring.
+        .visualEffect { gauge, proxy in
+            gauge.scaleEffect(diameter / max(1, proxy.size.width))
         }
         .frame(width: diameter, height: diameter)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Fuel level")
-        .accessibilityValue(percent)
         .widgetAccentable()
     }
 
