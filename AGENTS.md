@@ -17,7 +17,7 @@ Check the source and project settings before assuming a design is implemented.
   synchronized folders and shared schemes so a fresh clone builds without
   per-user Xcode settings.
 - Set the minimum iOS version, marketing version and build number in
-  [App.xcconfig](App.xcconfig). All three targets inherit these settings.
+  [App.xcconfig](CarDashboard/App.xcconfig). All three targets inherit these settings.
 - Use the [development commands](README.md#development) from the repository
   root. Keep Zed tasks thin and share the scripts with terminal users.
 - Handle connections and signal decoding in each data source. Give SwiftUI
@@ -36,8 +36,8 @@ Check the source and project settings before assuming a design is implemented.
 - Use [Apple Design Resources](https://developer.apple.com/design/resources/)
   for Figma templates and icon grids. Edit artwork and colors in
   [Figma first](README.md#app-icon). Never hand-edit exported SVGs.
-  Compare fresh exports with `AppIcon.icon/Assets` and match the background
-  in Icon Composer.
+  Compare fresh exports with `CarDashboard/Resources/AppIcon.icon/Assets`
+  and match the background in Icon Composer.
 
 ## Verification and delivery
 
@@ -52,6 +52,8 @@ Check the source and project settings before assuming a design is implemented.
   a simulator, iPhone, adapter or vehicle. Update the README when build,
   test or distribution commands change.
 - Require passing checks on approved changes before TestFlight delivery.
+  Never use the owner's bypass for agent changes. Verify that the current
+  commit passed CI, including after a direct push or bypassed merge.
   Keep signing credentials out of Git and untrusted builds. Get approval
   before incurring costs or releasing publicly.
 - Distinguish a successful build, an App Store Connect upload and a verified

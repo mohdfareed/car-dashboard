@@ -1,8 +1,9 @@
 # macOS
 .DS_Store
 
-# Xcode
-xcuserdata/
-
 # SourceKit
 /buildServer.json
+
+# Xcode
+xcuserdata/
+/build/

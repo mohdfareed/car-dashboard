@@ -1,10 +1,3 @@
-//
-//  ContentView.swift
-//  CarDashboard
-//
-//  Created by Mohammed Fareed on 12/26/26.
-//
-
 import SwiftUI
 
 struct ContentView: View {

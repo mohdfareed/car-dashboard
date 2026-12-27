@@ -1,10 +1,3 @@
-//
-//  CarDashboardUITests.swift
-//  CarDashboardUITests
-//
-//  Created by Mohammed Fareed on 12/26/26.
-//
-
 import Foundation
 import Testing
 import XCUIAutomation

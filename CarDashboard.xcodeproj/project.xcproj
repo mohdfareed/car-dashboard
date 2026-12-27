@@ -6,24 +6,47 @@
   ],
   "localizations": {
     "development": "en",
-    "supported": [
-      "Base",
-    ],
+    "supported": ["Base"],
   },
   "files": [
-    { "kind": "folder", "path": "CarDashboard", "target-membership": [ "CarDashboard" ] },
-    { "kind": "folder", "path": "CarDashboardTests", "target-membership": [ "CarDashboardTests" ] },
-    { "kind": "folder", "path": "CarDashboardUITests", "target-membership": [ "CarDashboardUITests" ] },
+    {
+      "kind": "folder",
+      "path": "CarDashboard",
+      "target-membership": ["CarDashboard"],
+      "membership-exceptions": [
+        {
+          "target": "CarDashboard",
+          "exclusions": ["App.xcconfig", "Info.plist"],
+        },
+      ],
+    },
+    { "kind": "folder", "path": "CarDashboardTests", "target-membership": ["CarDashboardTests"] },
+    { "kind": "folder", "path": "CarDashboardUITests", "target-membership": ["CarDashboardUITests"] },
     {
       "kind": "group",
       "name": "Products",
       "children": [
-        { "path": "<PRODUCTS>/CarDashboard.app", "id": "003BAD1D30E0CEAC0017EFAD", "type": "wrapper.application", "index": false },
-        { "path": "<PRODUCTS>/CarDashboardTests.xctest", "id": "003BAD2A30E0CEAD0017EFAD", "type": "wrapper.cfbundle", "index": false },
-        { "path": "<PRODUCTS>/CarDashboardUITests.xctest", "id": "003BAD3430E0CEAD0017EFAD", "type": "wrapper.cfbundle", "index": false },
+        {
+          "path": "<PRODUCTS>/CarDashboard.app",
+          "id": "003BAD1D30E0CEAC0017EFAD",
+          "type": "wrapper.application",
+          "index": false,
+        },
+        {
+          "path": "<PRODUCTS>/CarDashboardTests.xctest",
+          "id": "003BAD2A30E0CEAD0017EFAD",
+          "type": "wrapper.cfbundle",
+          "index": false,
+        },
+        {
+          "path": "<PRODUCTS>/CarDashboardUITests.xctest",
+          "id": "003BAD3430E0CEAD0017EFAD",
+          "type": "wrapper.cfbundle",
+          "index": false,
+        },
       ],
     },
-    { "path": "App.xcconfig" },
+    { "path": "CarDashboard/App.xcconfig" },
   ],
   "targets": [
     {
@@ -31,46 +54,34 @@
       "id": "003BAD1C30E0CEAB0017EFAD",
       "product": "Products/CarDashboard.app",
       "product-type": "application",
-      "build-phases": [
-        "compile-sources",
-        "frameworks",
-        "resources",
-      ],
+      "build-phases": ["compile-sources", "frameworks", "resources"],
       "build-settings": {
         "ASSETCATALOG_COMPILER_APPICON_NAME": "AppIcon",
         "ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME": "AccentColor",
         "ENABLE_PREVIEWS": "YES",
         "GENERATE_INFOPLIST_FILE": "YES",
-        "INFOPLIST_FILE": "Info.plist",
+        "INFOPLIST_FILE": "CarDashboard/Info.plist",
         "INFOPLIST_KEY_CFBundleDisplayName": "$(APP_DISPLAY_NAME)",
         "INFOPLIST_KEY_UIApplicationSceneManifest_Generation": "YES",
         "INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents": "YES",
         "INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad": "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight",
         "INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone": "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight",
-        "LD_RUNPATH_SEARCH_PATHS": [
-          "$(inherited)",
-          "@executable_path/Frameworks",
-        ],
+        "LD_RUNPATH_SEARCH_PATHS": ["$(inherited)", "@executable_path/Frameworks"],
         "PRODUCT_BUNDLE_IDENTIFIER": "$(APP_BUNDLE_ID)",
         "PRODUCT_NAME": "$(TARGET_NAME)",
         "STRING_CATALOG_GENERATE_SYMBOLS": "YES",
         "SWIFT_DEFAULT_ACTOR_ISOLATION": "MainActor",
         "SWIFT_EMIT_LOC_STRINGS": "YES",
       },
-    }, {
+    },
+    {
       "name": "CarDashboardTests",
       "id": "003BAD2930E0CEAD0017EFAD",
       "product": "Products/CarDashboardTests.xctest",
       "product-type": "bundle.unit-test",
       "test-host-target": "CarDashboard",
-      "dependencies": [
-        "CarDashboard",
-      ],
-      "build-phases": [
-        "compile-sources",
-        "frameworks",
-        "resources",
-      ],
+      "dependencies": ["CarDashboard"],
+      "build-phases": ["compile-sources", "frameworks", "resources"],
       "build-settings": {
         "BUNDLE_LOADER": "$(TEST_HOST)",
         "GENERATE_INFOPLIST_FILE": "YES",
@@ -80,20 +91,15 @@
         "SWIFT_EMIT_LOC_STRINGS": "NO",
         "TEST_HOST": "$(BUILT_PRODUCTS_DIR)/CarDashboard.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/CarDashboard",
       },
-    }, {
+    },
+    {
       "name": "CarDashboardUITests",
       "id": "003BAD3330E0CEAD0017EFAD",
       "product": "Products/CarDashboardUITests.xctest",
       "product-type": "bundle.ui-testing",
       "test-host-target": "CarDashboard",
-      "dependencies": [
-        "CarDashboard",
-      ],
-      "build-phases": [
-        "compile-sources",
-        "frameworks",
-        "resources",
-      ],
+      "dependencies": ["CarDashboard"],
+      "build-phases": ["compile-sources", "frameworks", "resources"],
       "build-settings": {
         "GENERATE_INFOPLIST_FILE": "YES",
         "PRODUCT_BUNDLE_IDENTIFIER": "$(APP_BUNDLE_ID)UITests",
@@ -146,10 +152,7 @@
     "GCC_DYNAMIC_NO_PIC[config=Debug]": "NO",
     "GCC_NO_COMMON_BLOCKS": "YES",
     "GCC_OPTIMIZATION_LEVEL[config=Debug]": "0",
-    "GCC_PREPROCESSOR_DEFINITIONS[config=Debug]": [
-      "DEBUG=1",
-      "$(inherited)",
-    ],
+    "GCC_PREPROCESSOR_DEFINITIONS[config=Debug]": ["DEBUG=1", "$(inherited)"],
     "GCC_WARN_64_TO_32_BIT_CONVERSION": "YES",
     "GCC_WARN_ABOUT_RETURN_TYPE": "YES_ERROR",
     "GCC_WARN_UNDECLARED_SELECTOR": "YES",

@@ -55,7 +55,7 @@ in Git. Figma changes sync manually.
 1. Edit the main component in Figma. Select the **Dial** and **Needle**
    frames and export both as SVG using their existing export settings.
    Each transparent 1024 × 1024 frame preserves the layer’s position.
-2. Replace `Dial.svg` and `Needle.svg` in [AppIcon.icon/Assets](CarDashboard/AppIcon.icon/Assets)
+2. Replace `Dial.svg` and `Needle.svg` in [AppIcon.icon/Assets](CarDashboard/Resources/AppIcon.icon/Assets)
    with the unchanged exports. In Finder, use **Show Package Contents** on
    [AppIcon.icon](CarDashboard/AppIcon.icon).
 3. The background is outside both exports. If it changed, match the Figma

@@ -1,10 +1,3 @@
-//
-//  CarDashboardTests.swift
-//  CarDashboardTests
-//
-//  Created by Mohammed Fareed on 12/26/26.
-//
-
 import Testing
 import UIKit
 
