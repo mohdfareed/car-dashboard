@@ -58,7 +58,7 @@ struct VehicleInformationView: View {
                 if session.history.unavailable {
                     Text("Vehicle history is unavailable. Live readings still work.")
                 }
-                ForEach(session.history.vehicles) { saved in
+                ForEach(session.history.vehicles, id: \.key) { saved in
                     SavedVehicleSection(saved: saved)
                 }
             }
