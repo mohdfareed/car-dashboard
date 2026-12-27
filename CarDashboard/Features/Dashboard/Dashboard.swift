@@ -243,7 +243,8 @@ struct WidgetButton: View {
     private func accessibleValue(_ value: Double?, units: DisplayUnits) -> String {
         if metric == .gear { return session.gear?.name ?? "Unavailable" }
         if metric == .tirePressure {
-            return session.tires?.summary(psi: units.usesPSI) ?? "Unavailable"
+            guard let sample = session.displayedTires else { return "Unavailable" }
+            return sample.summary(psi: units.usesPSI) + ", " + sample.date.formatted()
         }
         return value == nil ? "Unavailable" : metric.format(value, units, includingUnit: true)
     }

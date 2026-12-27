@@ -129,7 +129,8 @@ struct PollSchedule {
     private var backgroundIndex = 0
     private var step = 0
     private var tripIndex = 0
-    private var nextFuelLevel = Date.distantPast
+    private var lastRead: [UInt8: Date] = [:]
+    private var lastWasPeriodic = false
 
     init(_ parameters: [OBD.Parameter]) {
         self.parameters = parameters
@@ -141,14 +142,36 @@ struct PollSchedule {
             ?? parameters.first { $0.metric == .airFlow }
     }
 
-    // Offscreen there are no gauges to render. Keep just the trip inputs and engine status.
-    mutating func nextForTrip(usesAirFlow: Bool, at now: Date = .now) -> OBD.Parameter? {
-        if tripIndex > 0, now >= nextFuelLevel,
-            let level = parameters.first(where: { $0.metric == .fuel })
-        {
-            nextFuelLevel = now.addingTimeInterval(15)
-            return level
+    // Foreground reads also satisfy deadlines when the app moves into the background.
+    mutating func recorded(_ pid: UInt8, at now: Date = .now) {
+        lastRead[pid] = now
+    }
+
+    func needsReadiness(inBackground: Bool, alerts: AlertSettings, at now: Date = .now) -> Bool {
+        (!inBackground || alerts.checkEngine)
+            && now.timeIntervalSince(lastRead[1] ?? .distantPast) >= 15
+    }
+
+    // Leave at least one trip slot between periodic measurements.
+    mutating func nextInBackground(
+        usesAirFlow: Bool, alerts: AlertSettings, at now: Date = .now
+    ) -> OBD.Parameter? {
+        if tripIndex > 0, !lastWasPeriodic {
+            let trip: [Metric: TimeInterval] = [.fuel: 15]
+            let intervals = trip.merging(alerts.backgroundIntervals, uniquingKeysWith: min)
+            let due = parameters.compactMap { parameter -> (OBD.Parameter, Date)? in
+                guard let interval = intervals[parameter.metric] else { return nil }
+                let deadline = (lastRead[parameter.pid] ?? .distantPast).addingTimeInterval(
+                    interval)
+                return deadline <= now ? (parameter, deadline) : nil
+            }
+            if let (parameter, _) = due.min(by: { $0.1 < $1.1 }) {
+                lastWasPeriodic = true
+                recorded(parameter.pid, at: now)
+                return parameter
+            }
         }
+        lastWasPeriodic = false
         var inputs = fast
         if let flow, flow.metric == .fuelRate || usesAirFlow { inputs.append(flow) }
         guard !inputs.isEmpty else { return nil }

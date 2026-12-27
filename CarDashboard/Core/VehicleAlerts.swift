@@ -7,6 +7,11 @@ struct AlertSettings: Codable, Equatable {
     var coolantCelsius: Int?
     var pressureKPa: Double?
 
+    // Intervals are in seconds. The scheduler combines these with trip requirements.
+    var backgroundIntervals: [Metric: TimeInterval] {
+        coolantCelsius == nil ? [:] : [.coolant: 10]
+    }
+
     func changes(from old: Self) -> Set<VehicleAlert> {
         var changed = Set<VehicleAlert>()
         if fuelPercent != old.fuelPercent { changed.insert(.fuel) }

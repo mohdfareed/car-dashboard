@@ -35,7 +35,9 @@ Check the source and project settings before assuming a design is implemented.
   widgets. Keep the temporary, labeled simulation preview separate from
   the last real summary in `Shared/VehicleSnapshot.swift`.
 - Only reconnect to a saved CX in the background. Keep trip polling limited
-  and stop sending commands when parked. Reconnecting can wake the adapter.
+  to trip inputs, enabled alerts and parked tire checks. Stop polling after
+  engine shutdown. Automatic tire scans need fresh zero speed and Park.
+  Reconnecting can wake the adapter.
 - Keep diagnostics read-only unless explicitly asked to change vehicle state.
   Use synthetic or anonymized test data. Keep raw captures, vehicle identifiers
   and location history out of Git.

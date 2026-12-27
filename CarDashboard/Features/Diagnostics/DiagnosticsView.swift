@@ -140,7 +140,7 @@ private struct ReadingRow: View {
             if metric == .gear {
                 Text(session.gear?.name ?? "—")
             } else if metric == .tirePressure {
-                if let tires = session.tires {
+                if let tires = session.displayedTires {
                     Text(.currentDate, format: .reference(to: tires.date, maxFieldCount: 1))
                 } else {
                     Text(session.tireScan == .reading ? "Reading…" : "—")

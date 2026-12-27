@@ -11,6 +11,18 @@ final class SavedVehicle {
     var fuel = 0.0
     var tireOrder: [Int]?
     var notifiedAlerts: [String]?
+    private var tireData: Data?
+
+    var lastTires: TireSample? {
+        get {
+            guard let tireData,
+                var sample = try? JSONDecoder().decode(TireSample.self, from: tireData)
+            else { return nil }
+            sample.order = tireOrder
+            return sample
+        }
+        set { tireData = newValue.flatMap { try? JSONEncoder().encode($0) } }
+    }
 
     var vehicle: Vehicle { Vehicle(rawValue: profile) ?? .generic }
 

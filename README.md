@@ -51,6 +51,8 @@ Bluetooth connection and Home Screen summary.
 **Settings → Vehicle → Connect in Background** is on by default for the saved
 CX. You can switch apps or lock your phone during a trip. Background reads
 cover engine speed, road speed, fuel use and fuel level where supported.
+Enabled alerts also request coolant and check engine status. On a supported
+Camry, a fresh stop can trigger a parked tire scan.
 **Keep Screen On** only affects the visible dashboard.
 
 After a Bluetooth dropout, the app asks iOS to wait for the saved adapter.
@@ -77,9 +79,12 @@ you want. All start off. Low fuel uses a percentage. Check engine follows
 the reported lamp. Choose coolant and pressure limits for your vehicle.
 Thresholds apply across profiles. The widget also shows triggered signs.
 
-Fuel level can update in the background. Check engine and coolant need
-foreground readings. Tire pressure needs a successful parked scan. A missing
-reading cannot rearm an alert. Small fluctuations near a limit won't repeat
+While background trip tracking is active, the app targets 15 seconds between
+fuel levels and check engine readings and 10 seconds between coolant readings.
+These intervals depend on iOS and adapter response times. Tire pressure
+needs a successful parked scan. Alerts name assigned wheels and otherwise
+use sensor numbers. A missing reading cannot rearm an alert.
+Small fluctuations near a limit won't repeat
 notifications. Recognized vehicles remember alerts across connections.
 Without a saved vehicle, a new connection starts fresh. Simulation never
 sends notifications. Always follow the vehicle’s instruments.
@@ -92,12 +97,16 @@ shows P/R/N/D. **Diagnostics → Warning Lights** shows any available ABS,
 brake and slip lamp readings. The airbag lamp is simulation-only. Missing
 replies never indicate that a warning is off. Live support depends on the car.
 
-The CX briefly pauses engine polling to read the tire module once per
-connection when Park and zero speed are reported. While parked, use
+The CX briefly pauses engine polling for one tire scan when connected at
+zero speed in Park. After detected movement, the next stop in Park permits
+another scan. This works in the foreground and during background trips.
+Switching off the ignition can interrupt the scan. While parked, use
 **Diagnostics → Tire pressure → Read Tires** to refresh or to request a
 reading if the car doesn't report its selector. Match the numbered sensors
 to **Wheel Positions** only after verifying them. Recheck after rotating
-tires. Assignments only carry over between connections with a matching VIN.
+tires. Assignments and the last successful tire sample are saved locally
+for a matching VIN. Find the dated reading under **Settings → Vehicle →
+Vehicle Information → Saved Tire Pressure**, even while disconnected.
 
 ### Trips and range
 

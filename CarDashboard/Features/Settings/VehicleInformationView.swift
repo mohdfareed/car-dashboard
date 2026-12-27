@@ -93,6 +93,23 @@ private struct SavedVehicleSection: View {
                         Metric.economy.format(economy, units, includingUnit: true), value: economy)
                 }
             }
+            if let tires = saved.lastTires {
+                NavigationLink {
+                    List {
+                        LabeledContent("Pressure unit", value: Metric.tirePressure.unit(units))
+                        TireDiagram(
+                            sample: tires, units: units, color: session.preferences.color.tint
+                        )
+                        .frame(height: 220)
+                        LabeledContent("Last reading") {
+                            Text(tires.date, format: .dateTime.year().month().day().hour().minute())
+                        }
+                    }
+                    .navigationTitle("Saved Tire Pressure")
+                } label: {
+                    Label("Saved Tire Pressure", systemImage: Metric.tirePressure.symbol)
+                }
+            }
             Button("Forget Vehicle", role: .destructive) { confirming = true }
                 .confirmationDialog(
                     "Forget vehicle ending in \(saved.suffix)?", isPresented: $confirming,
@@ -102,8 +119,8 @@ private struct SavedVehicleSection: View {
                 } message: {
                     Text(
                         current
-                            ? "This resets the trip and removes this car’s saved profile, driving average and wheel positions. The app can save it again on the next connection."
-                            : "This removes the saved profile, driving average and wheel positions for this car."
+                            ? "This resets the trip and removes this car’s saved profile, driving average, tire readings and wheel positions. The app can save it again on the next connection."
+                            : "This removes the saved profile, driving average, tire readings and wheel positions for this car."
                     )
                 }
         } header: {

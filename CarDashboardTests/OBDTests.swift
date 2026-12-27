@@ -138,18 +138,41 @@ struct OBDTests {
         let now = Date.now
         var schedule = PollSchedule(OBD.parameters)
         let samples = (0..<10).compactMap { _ in
-            schedule.nextForTrip(usesAirFlow: false, at: now)?.metric
+            schedule.nextInBackground(usesAirFlow: false, alerts: AlertSettings(), at: now)?.metric
         }
         #expect(Set(samples) == [.rpm, .speed, .fuelRate, .fuel])
         #expect(samples.filter { $0 == .fuel }.count == 1)
         let later = now.addingTimeInterval(15)
-        #expect(schedule.nextForTrip(usesAirFlow: false, at: later)?.metric == .fuel)
+        #expect(
+            schedule.nextInBackground(usesAirFlow: false, alerts: AlertSettings(), at: later)?
+                .metric == .fuel)
 
         var camry = PollSchedule(OBD.parameters.filter { $0.metric != .fuelRate })
         let estimates = (0..<6).compactMap { _ in
-            camry.nextForTrip(usesAirFlow: true, at: now)?.metric
+            camry.nextInBackground(usesAirFlow: true, alerts: AlertSettings(), at: now)?.metric
         }
         #expect(Set(estimates) == [.rpm, .speed, .airFlow, .fuel])
+    }
+
+    @Test func backgroundAlertsShareForegroundDeadlines() {
+        let now = Date.now
+        let alerts = AlertSettings(checkEngine: true, coolantCelsius: 110)
+        var schedule = PollSchedule(OBD.parameters)
+        schedule.recorded(1, at: now)
+        schedule.recorded(5, at: now)
+        let early = (0..<8).compactMap { _ in
+            schedule.nextInBackground(usesAirFlow: false, alerts: alerts, at: now)?.metric
+        }
+        #expect(!early.contains(.coolant))
+        let later = now.addingTimeInterval(10)
+        let due = (0..<8).compactMap { _ in
+            schedule.nextInBackground(usesAirFlow: false, alerts: alerts, at: later)?.metric
+        }
+        #expect(due.filter { $0 == .coolant }.count == 1)
+        #expect(!schedule.needsReadiness(inBackground: true, alerts: alerts, at: later))
+        let deadline = now.addingTimeInterval(15)
+        #expect(schedule.needsReadiness(inBackground: true, alerts: alerts, at: deadline))
+        #expect(!schedule.needsReadiness(inBackground: true, alerts: AlertSettings(), at: deadline))
     }
 
     @Test func additionalReadingsAreRestrictedToReportedPIDs() async throws {

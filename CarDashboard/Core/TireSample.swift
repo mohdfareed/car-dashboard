@@ -31,6 +31,15 @@ struct TireSample: Codable, Equatable {
         return wheels.count == 4 ? wheels : nil
     }
 
+    func lowPressureMessage(below limit: Double, units: DisplayUnits) -> String {
+        let mapped = wheels
+        return (mapped ?? sensors).enumerated().compactMap { index, sensor -> String? in
+            guard let pressure = sensor.kPa, pressure < limit else { return nil }
+            let name = mapped == nil ? "Sensor \(sensor.id)" : Self.corners[index]
+            return "\(name): \(Metric.tirePressure.format(pressure, units, includingUnit: true))"
+        }.joined(separator: ", ")
+    }
+
     func summary(psi: Bool) -> String {
         let readings = wheels ?? sensors
         return readings.enumerated().map { index, sensor in
@@ -41,4 +50,22 @@ struct TireSample: Codable, Equatable {
             return "\(label) \(value)"
         }.joined(separator: ", ")
     }
+}
+
+/// One attempt per stop in Park. Only measured motion arms the next automatic scan.
+struct ParkedScan {
+    private(set) var pending = true
+    private var nextCheck = Date.distantPast
+
+    mutating func checkSelector(speed: Double, at date: Date) -> Bool {
+        if speed > 0 {
+            pending = true
+            nextCheck = .distantPast
+        }
+        guard speed == 0, pending, date >= nextCheck else { return false }
+        nextCheck = date.addingTimeInterval(4)
+        return true
+    }
+
+    mutating func started() { pending = false }
 }

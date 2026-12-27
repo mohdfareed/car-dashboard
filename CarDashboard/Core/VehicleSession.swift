@@ -175,7 +175,15 @@ final class VehicleSession {
             savedVehicle.notifiedAlerts = alertMonitor.notified.map(\.rawValue).sorted()
             history.save()
         }
-        if send { notifications?.post(alert, message: alert.message(value, units: units)) }
+        if send {
+            let message: String
+            if alert == .pressure, let tires, let limit = preferences.alerts.pressureKPa {
+                message = tires.lowPressureMessage(below: limit, units: units)
+            } else {
+                message = alert.message(value, units: units)
+            }
+            notifications?.post(alert, message: message)
+        }
     }
 
     private func recordEngineAlert() {
@@ -364,6 +372,14 @@ final class VehicleSession {
     private(set) var tires: TireSample?
     enum TireScanState { case idle, requested, reading, complete, unavailable }
     private(set) var tireScan = TireScanState.idle
+    @ObservationIgnored private var parkedScan = ParkedScan()
+
+    var displayedTires: TireSample? {
+        if let tires { return tires }
+        guard source == .obd, vehicle == .camry else { return nil }
+        return savedVehicle?.lastTires
+    }
+
     private var engineID: UInt16?
     private var canPollCamry: Bool { vehicle == .camry && engineID == 0x7E8 }
     @ObservationIgnored private var nextSelector = Date.distantPast
@@ -432,6 +448,7 @@ final class VehicleSession {
 
     func suspend() {
         inBackground = canConnectInBackground
+        if tireScan == .requested { tireScan = .idle }
         if source == .simulation {
             guard state == .simulation else { return }
             showSimulationPreview()
@@ -632,6 +649,7 @@ final class VehicleSession {
         gear = nil
         warningLights = nil
         tires = nil
+        parkedScan = ParkedScan()
         tireScan = .idle
         nextSelector = .distantPast
         nextFluid = .distantPast
@@ -663,32 +681,47 @@ final class VehicleSession {
         history.save()
     }
 
-    // Serialize the extra reads with the existing CX loop. Back off on missing replies.
+    private func readSelector(_ reader: OBDReader) async throws {
+        let selector = try await reader.gearSelector()
+        guard canPollCamry else { return }
+        gear = selector
+        if selector != nil { supported.insert(.gear) }
+        nextSelector = Date.now.addingTimeInterval(selector == nil ? 10 : 0.75)
+    }
+
+    // Only a fresh speed reply can start this path. Confirm Park before switching protocols.
+    private func checkParkedScan(_ reader: OBDReader, speed: Double) async throws {
+        let automatic = parkedScan.checkSelector(speed: speed, at: .now)
+        let manual = tireScan == .requested && !inBackground
+        if tireScan == .requested { tireScan = .idle }
+        guard speed == 0, automatic || manual else { return }
+        if !manual && gear == nil && nextSelector > .now { return }
+        try await readSelector(reader)
+        guard canReadTires, gear == .park || (manual && !inBackground && gear == nil),
+            let measured = readings[.speed]?.updatedAt, Date.now.timeIntervalSince(measured) < 3
+        else { return }
+        parkedScan.started()
+        tireScan = .reading
+        var sample = try await reader.readTires()
+        try Task.checkCancellation()
+        guard canPollCamry else { return }
+        tireScan = sample == nil ? .unavailable : .complete
+        sample?.order = savedVehicle?.tireOrder ?? tires?.order
+        guard let sample else { return }
+        tires = sample
+        supported.insert(.tirePressure)
+        savedVehicle?.lastTires = sample
+        history.save()
+        let pressures = (sample.wheels ?? sample.sensors).compactMap(\.kPa)
+        recordAlert(.pressure, pressures.min(), complete: pressures.count >= 4)
+        captureSnapshot()
+    }
+
     private func pollCamry(_ reader: OBDReader) async throws {
-        if tireScan == .requested && !canReadTires { tireScan = .idle }
-        if canReadTires && (tireScan == .requested || (tireScan == .idle && gear == .park)) {
-            tireScan = .reading
-            var sample = try await reader.readTires()
-            guard vehicle == .camry else { return }
-            tireScan = sample == nil ? .unavailable : .complete
-            sample?.order = savedVehicle?.tireOrder ?? tires?.order
-            if let sample {
-                tires = sample
-                supported.insert(.tirePressure)
-                let pressures = (sample.wheels ?? sample.sensors).compactMap(\.kPa)
-                recordAlert(.pressure, pressures.min(), complete: pressures.count >= 4)
-                captureSnapshot()
-            }
-            return
-        }
         let due = min(nextSelector, nextFluid, nextWarnings)
         guard due <= .now else { return }
         if due == nextSelector {
-            let selector = try await reader.gearSelector()
-            guard vehicle == .camry else { return }
-            gear = selector
-            if selector != nil { supported.insert(.gear) }
-            nextSelector = Date.now.addingTimeInterval(selector == nil ? 10 : 0.75)
+            try await readSelector(reader)
         } else if due == nextFluid {
             let temperature = try await reader.transmissionTemperature()
             guard vehicle == .camry else { return }
@@ -770,7 +803,6 @@ final class VehicleSession {
         }
         var schedule = PollSchedule(reader.parameters)
         var misses = 0
-        var lastReadiness = Date.now
         var extraIndex = 0
         var samples = 0
 
@@ -784,20 +816,22 @@ final class VehicleSession {
                 recordEngineAlert()
                 captureSnapshot()
                 scanningCodes = false
-                lastReadiness = .now
+                schedule.recorded(1)
             }
-            if !inBackground, reader.supported.contains(1),
-                Date.now.timeIntervalSince(lastReadiness) >= 15
+            if state == .live, reader.supported.contains(1),
+                schedule.needsReadiness(inBackground: inBackground, alerts: preferences.alerts)
             {
                 let bytes = try await reader.current(1)
                 try Task.checkCancellation()
                 diagnostics.readiness = bytes.flatMap(OBD.readiness)
                 recordEngineAlert()
-                lastReadiness = .now
+                captureSnapshot()
+                schedule.recorded(1)
             }
             let next: OBD.Parameter?
             if inBackground {
-                next = schedule.nextForTrip(usesAirFlow: usesAirFlow)
+                next = schedule.nextInBackground(
+                    usesAirFlow: usesAirFlow, alerts: preferences.alerts)
             } else {
                 next = schedule.next(
                     widgets: preferences.widgets.map(\.metric), detail: focusedMetric)
@@ -805,6 +839,7 @@ final class VehicleSession {
             guard let parameter = next else { throw ConnectionIssue.ignition }
             let bytes = try await reader.current(parameter.pid)
             try Task.checkCancellation()
+            schedule.recorded(parameter.pid)
             let value = bytes.flatMap(parameter.decode)
             recordSensor(parameter.metric, value: value)
             if value != nil {
@@ -827,8 +862,11 @@ final class VehicleSession {
                 if misses >= 6 { throw ConnectionIssue.noReply }
             }
             samples += 1
+            if shouldEndBackgroundTrip() { throw ConnectionIssue.ignition }
+            if canPollCamry, parameter.metric == .speed, let value {
+                try await checkParkedScan(reader, speed: value)
+            }
             if inBackground {
-                if shouldEndBackgroundTrip() { throw ConnectionIssue.ignition }
                 try await Task.sleep(for: .milliseconds(500))
                 continue
             }

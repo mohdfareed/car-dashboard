@@ -21,10 +21,14 @@ struct VehicleTile: View {
             .font(large ? .title3.weight(.medium) : .subheadline.weight(.medium))
             if metric == .gear {
                 GearDisplay(gear: session.gear, color: tint, large: large)
-            } else if let tires = session.tires {
+            } else if let tires = session.displayedTires {
                 TireDiagram(sample: tires, units: units, compact: !large, color: tint)
                     .frame(height: large ? nil : 48)
-                Text(tires.date, style: .time).font(.caption).foregroundStyle(.secondary)
+                HStack(spacing: 4) {
+                    if session.tires == nil { Text("Saved") }
+                    Text(.currentDate, format: .reference(to: tires.date, maxFieldCount: 1))
+                }
+                .font(.caption).foregroundStyle(.secondary)
             } else {
                 Text(session.tireScan == .reading ? "Reading…" : "No reading")
                     .font(.headline).frame(maxWidth: .infinity, maxHeight: .infinity)

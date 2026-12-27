@@ -2,7 +2,7 @@ Car Dashboard connects by Bluetooth to the diagnostic adapter you select. It rea
 
 Connect in Background is on by default for your saved adapter. The app can reconnect, identify the vehicle and collect trip readings while you use other apps or lock your phone. Turn it off in Settings → Vehicle to disconnect when you leave the app.
 
-The app checks the vehicle identification number (VIN) on your device. The full VIN and engine computer IDs stay in memory during the connection. To recognize a returning car, the app saves a fingerprint of its verified VIN and the last four characters. It saves the profile, wheel assignments and combined distance and fuel totals for that car. Simulation uses sample data and never updates saved vehicles.
+The app checks the vehicle identification number (VIN) on your device. The full VIN and engine computer IDs stay in memory during the connection. To recognize a returning car, the app saves a fingerprint of its verified VIN and the last four characters. It saves the profile, wheel assignments, latest tire readings and scan time, and combined distance and fuel totals for that car. Simulation uses sample data and never updates saved vehicles.
 
 The Home Screen widget receives your theme and gauge color, plus a dated summary that can include the profile name, fuel level, range, trip distance, fuel use, estimated fill and trip costs and reported warnings. The app also stores your adapter’s Bluetooth identifier, fallback profile, fuel price, dashboard layout and preferences. App data may be included in your device backups.
 

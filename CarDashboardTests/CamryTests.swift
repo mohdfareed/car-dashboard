@@ -134,6 +134,72 @@ struct CamryTests {
         await #expect(throws: ConnectionIssue.adapter) { try await failed.readTires() }
     }
 
+    @Test func parkedScanArmsOnlyAfterMotion() {
+        var scan = ParkedScan()
+        let start = Date.now
+        let first = scan.checkSelector(speed: 0, at: start)
+        #expect(first)
+        let waiting = scan.checkSelector(speed: 0, at: start.addingTimeInterval(1))
+        #expect(!waiting)
+        scan.started()
+        let parked = scan.checkSelector(speed: 0, at: start.addingTimeInterval(60))
+        #expect(!parked)
+        let moving = scan.checkSelector(speed: 25, at: start.addingTimeInterval(61))
+        #expect(!moving)
+        let stopped = scan.checkSelector(speed: 0, at: start.addingTimeInterval(62))
+        #expect(stopped)
+    }
+
+    @Test func lowPressureNamesOnlyConfirmedWheels() {
+        var sample = TireSample(
+            date: .now,
+            sensors: [
+                .init(id: 1, kPa: 220, celsius: nil), .init(id: 2, kPa: 180, celsius: nil),
+                .init(id: 3, kPa: 190, celsius: nil), .init(id: 4, kPa: nil, celsius: nil),
+            ])
+        let numbered = sample.lowPressureMessage(below: 200, units: .metric)
+        #expect(numbered == "Sensor 2: 180 kPa, Sensor 3: 190 kPa")
+        sample.order = [3, 1, 4, 2]
+        let mapped = sample.lowPressureMessage(below: 200, units: .metric)
+        #expect(mapped == "Front left: 190 kPa, Rear right: 180 kPa")
+    }
+
+    @Test func backgroundScanRequiresFreshParkConfirmation() async throws {
+        let suite = UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defaults.set(UUID().uuidString, forKey: "adapter")
+        let session = VehicleSession(defaults: defaults)
+        defer {
+            session.stop()
+            defaults.removePersistentDomain(forName: suite)
+        }
+        session.selectVehicle(.camry)
+        session.suspend()
+        var sequence: [String] = []
+        let transport = OBDReader { request in
+            switch request {
+            case .setup: return "OK"
+            case .information(.supported): return "NO DATA"
+            case .current(0): return "7E8 06 41 00 00 08 00 00"
+            case .current(0x0D):
+                guard sequence.isEmpty else { throw ConnectionIssue.interrupted }
+                sequence.append("stopped")
+                return "7E8 03 41 0D 00"
+            case .camry(.selector):
+                sequence.append("park")
+                return "7E8 06 61 25 00 00 00 80"
+            case .camry(.protocolNumber):
+                sequence.append("scan")
+                throw ConnectionIssue.interrupted
+            default: throw ConnectionIssue.adapter
+            }
+        }
+        await #expect(throws: ConnectionIssue.interrupted) {
+            try await session.poll(using: transport)
+        }
+        #expect(sequence == ["stopped", "park", "scan"])
+    }
+
     @Test func onlyTheParkedCamryRequestsTiresAndPersistsAssignments() async throws {
         let suite = UUID().uuidString
         let defaults = try #require(UserDefaults(suiteName: suite))
@@ -195,7 +261,10 @@ struct CamryTests {
         }
         session.setTireOrder([3, 1, 4, 2])
         #expect(session.tires?.wheels?.map(\.kPa) == [225, 230, 225, 220])
+        let measured = try #require(session.tires)
         session.suspend()
+        let restored = try #require(VehicleHistory(store: store).vehicles.first?.lastTires)
+        #expect(restored == measured)
         #expect(session.tires == nil && session.warningLights == nil && session.gear == nil)
         session.select(.simulation)
         session.setTireOrder([2, 4, 3, 1])
