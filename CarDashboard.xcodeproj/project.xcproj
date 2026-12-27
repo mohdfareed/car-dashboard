@@ -1,8 +1,8 @@
 {
   "default-configuration": "Release",
   "configurations": [
-    "Debug",
-    "Release",
+    { "name": "Debug", "file": "App.xcconfig" },
+    { "name": "Release", "file": "App.xcconfig" },
   ],
   "localizations": {
     "development": "en",
@@ -23,6 +23,7 @@
         { "path": "<PRODUCTS>/CarDashboardUITests.xctest", "id": "003BAD3430E0CEAD0017EFAD", "type": "wrapper.cfbundle", "index": false },
       ],
     },
+    { "path": "App.xcconfig" },
   ],
   "targets": [
     {
@@ -39,7 +40,6 @@
         "ASSETCATALOG_COMPILER_APPICON_NAME": "AppIcon",
         "ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME": "AccentColor",
         "CODE_SIGN_STYLE": "Automatic",
-        "CURRENT_PROJECT_VERSION": "1",
         "DEVELOPMENT_TEAM": "B67CHZC3GP",
         "ENABLE_PREVIEWS": "YES",
         "GENERATE_INFOPLIST_FILE": "YES",
@@ -52,7 +52,6 @@
           "$(inherited)",
           "@executable_path/Frameworks",
         ],
-        "MARKETING_VERSION": "1.0",
         "PRODUCT_BUNDLE_IDENTIFIER": "io.github.mohdfareed.CarDashboard",
         "PRODUCT_NAME": "$(TARGET_NAME)",
         "STRING_CATALOG_GENERATE_SYMBOLS": "YES",
@@ -80,11 +79,8 @@
       "build-settings": {
         "BUNDLE_LOADER": "$(TEST_HOST)",
         "CODE_SIGN_STYLE": "Automatic",
-        "CURRENT_PROJECT_VERSION": "1",
         "DEVELOPMENT_TEAM": "B67CHZC3GP",
         "GENERATE_INFOPLIST_FILE": "YES",
-        "IPHONEOS_DEPLOYMENT_TARGET": "27.3",
-        "MARKETING_VERSION": "1.0",
         "PRODUCT_BUNDLE_IDENTIFIER": "io.github.mohdfareed.CarDashboardTests",
         "PRODUCT_NAME": "$(TARGET_NAME)",
         "STRING_CATALOG_GENERATE_SYMBOLS": "NO",
@@ -111,10 +107,8 @@
       ],
       "build-settings": {
         "CODE_SIGN_STYLE": "Automatic",
-        "CURRENT_PROJECT_VERSION": "1",
         "DEVELOPMENT_TEAM": "B67CHZC3GP",
         "GENERATE_INFOPLIST_FILE": "YES",
-        "MARKETING_VERSION": "1.0",
         "PRODUCT_BUNDLE_IDENTIFIER": "io.github.mohdfareed.CarDashboardUITests",
         "PRODUCT_NAME": "$(TARGET_NAME)",
         "STRING_CATALOG_GENERATE_SYMBOLS": "NO",
@@ -180,7 +174,6 @@
     "GCC_WARN_UNINITIALIZED_AUTOS": "YES_AGGRESSIVE",
     "GCC_WARN_UNUSED_FUNCTION": "YES",
     "GCC_WARN_UNUSED_VARIABLE": "YES",
-    "IPHONEOS_DEPLOYMENT_TARGET": "27.3",
     "LOCALIZATION_PREFERS_STRING_CATALOGS": "YES",
     "MTL_ENABLE_DEBUG_INFO[config=Debug]": "INCLUDE_SOURCE",
     "MTL_ENABLE_DEBUG_INFO[config=Release]": "NO",
