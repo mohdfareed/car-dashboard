@@ -24,6 +24,17 @@ lane :archive do
   sh('cd .. && xcodebuild -quiet -project CarDashboard.xcodeproj -scheme CarDashboard ' \
      "-configuration Release -destination 'generic/platform=iOS' " \
      '-archivePath build/CarDashboard.xcarchive CODE_SIGNING_ALLOWED=NO archive')
+
+  # Export reads the App Group from each bundle's signature. No developer key is needed here.
+  app = '../build/CarDashboard.xcarchive/Products/Applications/CarDashboard.app'
+  identifier = sh('plutil', '-extract', 'CFBundleIdentifier', 'raw', "#{app}/Info.plist").strip
+  entitlements = '../build/CarDashboard.xcent'
+  template = File.read('../Shared/CarDashboard.entitlements')
+  File.write(entitlements, template.gsub('$(APP_BUNDLE_ID)', identifier))
+  ["#{app}/PlugIns/CarDashboardWidget.appex", app].each do |bundle|
+    sh('codesign', '--sign', '-', '--entitlements', entitlements, bundle)
+  end
+  sh('codesign', '--verify', '--deep', '--strict', app)
 end
 
 lane :upload do

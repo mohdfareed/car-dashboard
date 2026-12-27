@@ -1,0 +1,253 @@
+import CoreBluetooth
+import Foundation
+
+// OBDLink CX serial service. iOS performs bonding when notifications are enabled.
+@Observable
+final class CXConnection: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
+    struct Device: Identifiable {
+        let id: UUID
+        let name: String
+    }
+
+    private static let service = CBUUID(string: "FFF0")
+    private static let notify = CBUUID(string: "FFF1")
+    private static let write = CBUUID(string: "FFF2")
+
+    private var central: CBCentralManager?
+    private var peripherals: [UUID: CBPeripheral] = [:]
+    private var selected: CBPeripheral?
+    private var output: CBCharacteristic?
+    private var pending: CheckedContinuation<String, Error>?
+    private var buffer = ReplyBuffer()
+    private var deadline: Task<Void, Never>?
+
+    private(set) var devices: [Device] = []
+    private(set) var scanning = false
+    private var preferred: UUID?
+    var onConnecting: (() -> Void)?
+    var onReady: ((UUID) -> Void)?
+    var onFailure: ((ConnectionIssue) -> Void)?
+
+    func scan(preferred: UUID?) {
+        close()
+        self.preferred = preferred
+        #if targetEnvironment(simulator)
+            fail(.unavailable)
+        #else
+            scanning = true
+            central = CBCentralManager(
+                delegate: self, queue: .main,
+                options: [CBCentralManagerOptionShowPowerAlertKey: false])
+        #endif
+    }
+
+    private func stopScanning() {
+        scanning = false
+        central?.stopScan()
+        if selected == nil { deadline?.cancel() }
+    }
+
+    func connect(_ device: Device) {
+        guard let peripheral = peripherals[device.id], let central else { return }
+        stopScanning()
+        selected = peripheral
+        onConnecting?()
+        setDeadline(.seconds(40), issue: .pairing)
+        central.connect(peripheral)
+    }
+
+    func close() {
+        deadline?.cancel()
+        stopScanning()
+        selected?.delegate = nil
+        if let selected { central?.cancelPeripheralConnection(selected) }
+        central?.delegate = nil
+        central = nil
+        selected = nil
+        output = nil
+        peripherals.removeAll()
+        devices.removeAll()
+        buffer = ReplyBuffer()
+        pending?.resume(throwing: CancellationError())
+        pending = nil
+    }
+
+    private func fail(_ issue: ConnectionIssue) {
+        close()
+        onFailure?(issue)
+    }
+
+    private func setDeadline(_ duration: Duration, issue: ConnectionIssue) {
+        deadline?.cancel()
+        deadline = Task { [weak self] in
+            try? await Task.sleep(for: duration)
+            guard !Task.isCancelled, let self else { return }
+            self.fail(issue)
+        }
+    }
+
+    func exchange(_ request: OBD.Request) async throws -> String {
+        try Task.checkCancellation()
+        guard let selected, let output, selected.state == .connected, pending == nil else {
+            throw ConnectionIssue.interrupted
+        }
+        let bytes = Data((request.text + "\r").utf8)
+        return try await withCheckedThrowingContinuation { continuation in
+            pending = continuation
+            buffer = ReplyBuffer()
+            setDeadline(request.timeout, issue: .timeout)
+            selected.writeValue(bytes, for: output, type: .withResponse)
+        }
+    }
+
+    func centralManagerDidUpdateState(_ central: CBCentralManager) {
+        guard central === self.central else { return }
+        switch central.state {
+        case .poweredOn:
+            guard scanning else { return }
+            // A pending Core Bluetooth connection waits for the saved CX to return.
+            if let preferred,
+                let known = central.retrievePeripherals(withIdentifiers: [preferred]).first
+            {
+                selected = known
+                central.connect(known)
+                return
+            }
+            // Scan by advertised name because the serial service isn't always advertised.
+            central.scanForPeripherals(withServices: nil)
+        case .unauthorized: fail(.unauthorized)
+        case .poweredOff: fail(.poweredOff)
+        case .unsupported: fail(.unavailable)
+        case .resetting: fail(.interrupted)
+        case .unknown: break
+        @unknown default: fail(.unavailable)
+        }
+    }
+
+    func centralManager(
+        _ central: CBCentralManager, didDiscover peripheral: CBPeripheral,
+        advertisementData: [String: Any], rssi: NSNumber
+    ) {
+        guard central === self.central, scanning, selected == nil,
+            preferred == nil || preferred == peripheral.identifier,
+            let name = advertisementData[CBAdvertisementDataLocalNameKey] as? String
+                ?? peripheral.name,
+            name.localizedCaseInsensitiveContains("OBDLink CX"),
+            peripherals[peripheral.identifier] == nil
+        else { return }
+        peripherals[peripheral.identifier] = peripheral
+        let device = Device(id: peripheral.identifier, name: name)
+        if preferred == device.id {
+            connect(device)
+        } else {
+            devices.append(device)
+        }
+    }
+
+    func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
+        guard central === self.central, peripheral === selected else { return }
+        stopScanning()
+        onConnecting?()
+        setDeadline(.seconds(40), issue: .pairing)
+        peripheral.delegate = self
+        peripheral.discoverServices([Self.service])
+    }
+
+    func centralManager(
+        _ central: CBCentralManager, didFailToConnect peripheral: CBPeripheral, error: Error?
+    ) {
+        if central === self.central, peripheral === selected { fail(.pairing) }
+    }
+
+    func centralManager(
+        _ central: CBCentralManager, didDisconnectPeripheral peripheral: CBPeripheral, error: Error?
+    ) {
+        if central === self.central, peripheral === selected { fail(.interrupted) }
+    }
+
+    func peripheral(_ peripheral: CBPeripheral, didDiscoverServices error: Error?) {
+        guard peripheral === selected else { return }
+        guard error == nil,
+            let service = peripheral.services?.first(where: { $0.uuid == Self.service })
+        else { return fail(.missingService) }
+        peripheral.discoverCharacteristics([Self.notify, Self.write], for: service)
+    }
+
+    func peripheral(
+        _ peripheral: CBPeripheral, didDiscoverCharacteristicsFor service: CBService, error: Error?
+    ) {
+        guard peripheral === selected else { return }
+        guard error == nil, let characteristics = service.characteristics,
+            let input = characteristics.first(where: {
+                $0.uuid == Self.notify && $0.properties.contains(.notify)
+            }),
+            let output = characteristics.first(where: {
+                $0.uuid == Self.write && $0.properties.contains(.write)
+            })
+        else { return fail(.missingService) }
+        self.output = output
+        peripheral.setNotifyValue(true, for: input)
+    }
+
+    func peripheral(
+        _ peripheral: CBPeripheral, didUpdateNotificationStateFor characteristic: CBCharacteristic,
+        error: Error?
+    ) {
+        guard peripheral === selected, characteristic.uuid == Self.notify else { return }
+        guard error == nil, characteristic.isNotifying else { return fail(.pairing) }
+        deadline?.cancel()
+        onReady?(peripheral.identifier)
+    }
+
+    func peripheral(
+        _ peripheral: CBPeripheral, didWriteValueFor characteristic: CBCharacteristic, error: Error?
+    ) {
+        guard peripheral === selected, characteristic === output, pending != nil else { return }
+        guard error == nil else { return fail(.adapter) }
+        if let reply = buffer.acknowledge() { finish(reply) }
+    }
+
+    func peripheral(
+        _ peripheral: CBPeripheral, didUpdateValueFor characteristic: CBCharacteristic,
+        error: Error?
+    ) {
+        guard peripheral === selected, characteristic.uuid == Self.notify, pending != nil else {
+            return
+        }
+        guard error == nil, let data = characteristic.value else { return fail(.interrupted) }
+        do {
+            if let reply = try buffer.append(data) { finish(reply) }
+        } catch {
+            fail(.adapter)
+        }
+    }
+
+    private func finish(_ reply: String) {
+        deadline?.cancel()
+        let continuation = pending
+        pending = nil
+        continuation?.resume(returning: reply)
+    }
+}
+
+// The serial prompt and the BLE write acknowledgement can arrive in either order.
+struct ReplyBuffer {
+    private var data = Data()
+    private var acknowledged = false
+
+    mutating func acknowledge() -> String? {
+        acknowledged = true
+        return reply
+    }
+
+    mutating func append(_ fragment: Data) throws -> String? {
+        data.append(fragment)
+        guard data.count <= 8192 else { throw ConnectionIssue.adapter }
+        return reply
+    }
+
+    private var reply: String? {
+        guard acknowledged, let end = data.firstIndex(of: 0x3E) else { return nil }
+        return String(decoding: data[..<end], as: UTF8.self)
+    }
+}

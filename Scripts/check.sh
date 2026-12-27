@@ -13,7 +13,7 @@ if ! command -v typos >/dev/null; then
   exit 1
 fi
 
-targets=(CarDashboard CarDashboardTests CarDashboardUITests)
+targets=(CarDashboard Shared CarDashboardWidget CarDashboardTests CarDashboardUITests)
 if [[ ${1:-} == --fix ]]; then
   typos --write-changes --no-check-filenames
   xcrun swift-format format --in-place --recursive "${targets[@]}"

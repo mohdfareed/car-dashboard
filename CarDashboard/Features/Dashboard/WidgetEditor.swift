@@ -1,0 +1,78 @@
+import SwiftUI
+
+struct WidgetEditor: View {
+    @Environment(VehicleSession.self) private var session
+    @State private var confirmReset = false
+
+    var body: some View {
+        List {
+            Section {
+                ForEach(session.preferences.widgets) { widget in
+                    row(widget.metric, selected: true)
+                }
+                .onMove { offsets, destination in
+                    session.preferences.widgets.move(fromOffsets: offsets, toOffset: destination)
+                }
+            } header: {
+                Text("On Dashboard")
+            } footer: {
+                Text(
+                    "Drag to rearrange tiles. The first tile is large. Wide windows show two large tiles."
+                )
+            }
+            let calculated = Metric.calculated.filter {
+                session.supported.contains($0)
+                    && !session.preferences.widgets.contains(DashboardWidget($0))
+            }
+            if !calculated.isEmpty {
+                Section("Calculated") { ForEach(calculated) { row($0, selected: false) } }
+            }
+            ForEach(Category.allCases, id: \.self) { category in
+                let metrics = Metric.sensors.filter {
+                    $0.definition.category == category
+                        && !session.preferences.widgets.contains(DashboardWidget($0))
+                }
+                if !metrics.isEmpty {
+                    Section(category.rawValue) {
+                        ForEach(metrics) { metric in row(metric, selected: false) }
+                    }
+                }
+            }
+            Button("Reset Dashboard", role: .destructive) { confirmReset = true }
+                .confirmationDialog("Restore the original tiles?", isPresented: $confirmReset) {
+                    Button("Reset Dashboard", role: .destructive) {
+                        session.preferences.widgets = Preferences.initialWidgets
+                    }
+                }
+        }
+        .environment(\.editMode, .constant(.active))
+        .navigationTitle("Edit Dashboard")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func row(_ metric: Metric, selected: Bool) -> some View {
+        Button {
+            withAnimation { session.preferences.toggle(metric) }
+        } label: {
+            HStack(spacing: 14) {
+                Image(systemName: selected ? "minus.circle.fill" : "plus.circle.fill")
+                    .font(.title2)
+                    .foregroundStyle(selected ? Color.red : .green)
+                VStack(alignment: .leading) {
+                    Text(metric.name)
+                    if session.state == .live && !session.supported.contains(metric) {
+                        Text("Unavailable on this vehicle").font(.caption).foregroundStyle(
+                            .secondary)
+                    }
+                }
+                Spacer()
+                Text(metric.unit(session.preferences.units)).foregroundStyle(.secondary)
+            }
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .disabled(selected && session.preferences.widgets.count == 1)
+        .accessibilityLabel("\(selected ? "Remove" : "Add") \(metric.name)")
+        .accessibilityIdentifier("toggle.\(metric.rawValue)")
+    }
+}

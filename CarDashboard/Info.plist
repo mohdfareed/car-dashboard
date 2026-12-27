@@ -2,8 +2,12 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+    <key>VehicleGroup</key>
+    <string>group.$(APP_BUNDLE_ID)</string>
     <key>ITSAppUsesNonExemptEncryption</key>
-    <false/>
+    <false />
+    <key>NSBluetoothAlwaysUsageDescription</key>
+    <string>Connect to your diagnostics device to read live gauges and trouble codes from your car.</string>
     <key>UILaunchScreen</key>
     <dict>
         <key>UIColorName</key>

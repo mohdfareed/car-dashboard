@@ -1,0 +1,169 @@
+import SwiftUI
+
+struct SettingsView: View {
+    @Environment(VehicleSession.self) private var session
+
+    var body: some View {
+        @Bindable var session = session
+        NavigationStack {
+            Form {
+                Section("Vehicle") {
+                    NavigationLink {
+                        ConnectionView()
+                    } label: {
+                        HStack(spacing: 14) {
+                            Image(systemName: "car.fill")
+                                .font(.title)
+                                .foregroundStyle(.white)
+                                .frame(width: 54, height: 54)
+                                .background(.blue.gradient, in: .rect(cornerRadius: 14))
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(session.vehicle.name).font(.headline)
+                                Text(session.vehicle.details)
+                                    .font(.subheadline).foregroundStyle(.secondary)
+                                SourceLabel()
+                            }
+                        }
+                        .padding(.vertical, 4)
+                    }
+                    .accessibilityIdentifier("vehicle")
+                }
+                Section("Dashboard") {
+                    NavigationLink {
+                        WidgetEditor()
+                    } label: {
+                        Label("Edit Dashboard", systemImage: "square.grid.2x2")
+                    }
+                    Picker(selection: $session.preferences.units) {
+                        ForEach(UnitSystem.allCases, id: \.self) { Text($0.rawValue) }
+                    } label: {
+                        Label("Units", systemImage: "ruler")
+                    }
+                    LabeledContent {
+                        HStack(spacing: 5) {
+                            TextField(
+                                "Not set", value: $session.preferences.fuelPrice,
+                                format: .number.precision(.fractionLength(0...3))
+                            )
+                            .keyboardType(.decimalPad)
+                            .multilineTextAlignment(.trailing)
+                            .accessibilityLabel("Fuel price")
+                            Text(
+                                "\(Metric.tripCost.unit(session.preferences.units))/\(Metric.tripFuel.unit(session.preferences.units))"
+                            )
+                            .foregroundStyle(.secondary)
+                            .fixedSize()
+                        }
+                    } label: {
+                        Label("Fuel Price", systemImage: "fuelpump")
+                    }
+                    Toggle(isOn: $session.preferences.keepAwake) {
+                        Label("Keep Screen On", systemImage: "sun.max")
+                    }
+                }
+                Section("Appearance") {
+                    Picker(selection: $session.preferences.appearance) {
+                        ForEach(Appearance.allCases, id: \.self) { Text($0.rawValue) }
+                    } label: {
+                        Label("Theme", systemImage: "circle.lefthalf.filled")
+                    }
+                    VStack(alignment: .leading, spacing: 8) {
+                        LabeledContent("Gauge Color", value: session.preferences.color.rawValue)
+                        LazyVGrid(
+                            columns: [GridItem(.adaptive(minimum: 44), spacing: 0)], spacing: 4
+                        ) {
+                            ForEach(DialColor.allCases, id: \.self) { color in
+                                Button {
+                                    session.preferences.color = color
+                                } label: {
+                                    Circle()
+                                        .fill(color.tint.gradient)
+                                        .frame(width: 28, height: 28)
+                                        .overlay {
+                                            if session.preferences.color == color {
+                                                Circle().strokeBorder(.primary, lineWidth: 2)
+                                                    .padding(-5)
+                                            }
+                                        }
+                                        .frame(width: 44, height: 44)
+                                        .contentShape(.circle)
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel(color.rawValue)
+                                .accessibilityAddTraits(
+                                    session.preferences.color == color ? .isSelected : [])
+                            }
+                        }
+                    }
+                }
+                Section {
+                    NavigationLink {
+                        AboutView()
+                    } label: {
+                        Label("About", systemImage: "info.circle")
+                    }
+                }
+            }
+            .scrollDismissesKeyboard(.immediately)
+            .navigationTitle("Settings")
+        }
+    }
+}
+
+private struct AboutView: View {
+    private var info: [String: Any] { Bundle.main.infoDictionary ?? [:] }
+
+    var body: some View {
+        List {
+            Section {
+                VStack(spacing: 10) {
+                    AppIcon(size: 92).accessibilityHidden(true)
+                    Text(info["CFBundleDisplayName"] as? String ?? "Car Dashboard").font(
+                        .title2.bold())
+                    let version = info["CFBundleShortVersionString"] as? String ?? "—"
+                    let build = info["CFBundleVersion"] as? String ?? "—"
+                    Text("Version \(version) (\(build))").foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity)
+                .listRowBackground(Color.clear)
+            }
+            Section {
+                NavigationLink("Privacy Policy") {
+                    ScrollView {
+                        if let url = Bundle.main.url(forResource: "Privacy", withExtension: "md"),
+                            let policy = try? String(contentsOf: url, encoding: .utf8)
+                        {
+                            Text(policy).padding()
+                        } else {
+                            Text("Privacy policy unavailable.")
+                        }
+                    }
+                    .navigationTitle("Privacy Policy")
+                    .navigationBarTitleDisplayMode(.inline)
+                }
+                NavigationLink("Licenses & Notices") {
+                    List {
+                        Section("Software") {
+                            Text(
+                                "Car Dashboard uses Apple system frameworks, including SwiftUI, Charts and Core Bluetooth. No third-party libraries are bundled."
+                            )
+                        }
+                        Section("Trademarks") {
+                            Text(
+                                "Toyota and Camry are trademarks of Toyota Motor Corporation. OBDLink is a trademark of OBD Solutions. This independent app is not affiliated with either company."
+                            )
+                        }
+                    }
+                    .navigationTitle("Licenses & Notices")
+                    .navigationBarTitleDisplayMode(.inline)
+                }
+            } footer: {
+                Text(
+                    "Set up while parked. Use the car’s instruments for driving. Readings and estimates may be inaccurate, delayed or unavailable. Never rely on an estimate to decide when to refuel."
+                )
+            }
+        }
+        .navigationTitle("About")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
