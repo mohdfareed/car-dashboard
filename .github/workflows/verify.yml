@@ -33,13 +33,10 @@ jobs:
           if ! xcrun simctl list runtimes available | grep -F 'iOS 27.3 '; then
             xcodebuild -downloadPlatform iOS -buildVersion 27.3
           fi
-          if ! xcrun simctl list devices available 'iOS 27.3' | grep -F 'iPhone Duo ('; then
-            xcrun simctl create 'iPhone Duo' com.apple.CoreSimulator.SimDeviceType.iPhone-Duo com.apple.CoreSimulator.SimRuntime.iOS-27-3
-          fi
+          udid=$(xcrun simctl create 'CI Duo' com.apple.CoreSimulator.SimDeviceType.iPhone-Duo com.apple.CoreSimulator.SimRuntime.iOS-27-3)
+          echo "TEST_DESTINATION=platform=iOS Simulator,id=$udid" >> "$GITHUB_ENV"
 
       - name: Build and test
-        env:
-          TEST_DESTINATION: platform=iOS Simulator,name=iPhone Duo,OS=27.3
         run: fastlane test
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
