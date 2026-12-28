@@ -343,7 +343,8 @@ requires a physical iPhone and CX.
 ### Continuous integration
 
 [Continuous Integration](.github/workflows/verify.yml) runs `fastlane check`
-and `fastlane test` on pull requests and pushes to `main`. CI uses Xcode 27.3
+and `fastlane test` on pull requests to `main` and pushes to `main` or
+`verify/direct`. CI uses Xcode 27.3
 and an iOS 27.3 iPhone Duo for folded and unfolded layout tests. It reuses
 the installed runtime or downloads it when missing. Test artifacts are kept
 for seven days.
@@ -352,6 +353,11 @@ The [main branch ruleset](.github/main.ruleset.json) requires the GitHub
 Actions check `iOS verification` with a bypass for the maintainer. GitHub
 requires a separate ruleset import to enforce it. The bypass allows merging
 without waiting for tests. It doesn't skip the workflow.
+
+For an approved direct push, first push the finished commit to the temporary
+`verify/direct` branch. Once **iOS verification** passes there, fast-forward
+`main` to the same commit and remove the temporary branch. Only the subsequent
+`main` run qualifies for TestFlight.
 
 ### Continuous deployment
 
