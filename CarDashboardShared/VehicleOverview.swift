@@ -47,12 +47,15 @@ struct VehicleOverview: View {
                 let trip = tripSummary(snapshot)
                 if snapshot.fillCost != nil || !trip.isEmpty {
                     Divider()
-                }
-                if let cost = snapshot.fillCost {
-                    detailRow("Est. cost to fill", systemImage: "tag.fill", value: cost)
-                }
-                if !trip.isEmpty {
-                    detailRow("Last trip", systemImage: "road.lanes", value: trip)
+                    VStack(spacing: 8) {
+                        if let cost = snapshot.fillCost {
+                            detailRow("Est. cost to fill", systemImage: "tag.fill", value: cost)
+                        }
+                        if !trip.isEmpty {
+                            detailRow("Last trip", systemImage: "road.lanes", value: trip)
+                        }
+                    }
+                    .padding(.vertical, 8)
                 }
                 if !snapshot.signs.isEmpty {
                     Divider()
@@ -131,7 +134,6 @@ struct VehicleOverview: View {
             Text(value).fontWeight(.semibold)
         }
         .font(.body)
-        .padding(.vertical, 8)
         .accessibilityElement(children: .combine)
     }
 

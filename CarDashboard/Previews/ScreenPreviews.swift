@@ -22,6 +22,7 @@
                     session.activate()
                     session.setSimulatedFault(warnings)
                     session.setSimulatedWarnings(warnings)
+                    session.simulateGeneratedAlarms(warnings)
                 }
                 .onDisappear { session.stop() }
         }
@@ -62,7 +63,19 @@
         PreviewDrive { SettingsView() }
     }
 
-    #Preview("Alerts") {
+    #Preview("Alarm settings") {
         PreviewDrive { NavigationStack { AlertsView() } }
+    }
+
+    #Preview("Active alarms") {
+        PreviewDrive(warnings: true) { NavigationStack { WarningLightsView() } }
+    }
+
+    #Preview("Maintenance") {
+        PreviewDrive(warnings: true) { NavigationStack { MaintenanceView() } }
+    }
+
+    #Preview("Vehicle discovery") {
+        PreviewDrive { NavigationStack { DiscoveryView() } }
     }
 #endif

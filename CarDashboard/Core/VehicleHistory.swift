@@ -12,6 +12,9 @@ final class SavedVehicle {
     var tireOrder: [Int]?
     var coldTirePSI: Int?
     var notifiedAlerts: [String]?
+    var usesOilCounter: Bool?
+    var oilChangedAt: Date?
+    var oilIntervalMonths: Int?
     private var tireData: Data?
 
     @MainActor var lastTires: TireSample? {

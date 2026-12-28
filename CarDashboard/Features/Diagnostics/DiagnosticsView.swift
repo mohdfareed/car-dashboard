@@ -20,10 +20,14 @@ struct DiagnosticsView: View {
     var body: some View {
         let readings = results
         let showWarnings =
-            session.offersWarningLights
-            && (search.isEmpty
-                || "Warning lights ABS brake slip traction control airbags SRS"
-                    .localizedCaseInsensitiveContains(search))
+            search.isEmpty
+            || "Alarms Warning lights ABS brake slip traction control airbags SRS"
+                .localizedCaseInsensitiveContains(search)
+            || VehicleAlert.allCases.contains {
+                $0.sign.name.localizedCaseInsensitiveContains(search)
+            }
+        let showMaintenance =
+            search.isEmpty || "Maintenance oil change".localizedCaseInsensitiveContains(search)
         let extra = session.additional.filter {
             search.isEmpty || $0.name.localizedCaseInsensitiveContains(search)
         }
@@ -71,9 +75,36 @@ struct DiagnosticsView: View {
                         }
                     }
                 }
+                if showWarnings || showMaintenance {
+                    Section {
+                        if showWarnings {
+                            NavigationLink {
+                                WarningLightsView()
+                            } label: {
+                                Label {
+                                    Text("Alarms")
+                                } icon: {
+                                    Image(systemName: "exclamationmark.triangle.fill")
+                                        .foregroundStyle(
+                                            session.activeWarnings.isEmpty
+                                                ? Color.accentColor : .orange)
+                                }
+                            }
+                            .accessibilityIdentifier("warningLights")
+                        }
+                        if showMaintenance {
+                            NavigationLink {
+                                MaintenanceView()
+                            } label: {
+                                Label("Maintenance", systemImage: "wrench.fill")
+                            }
+                            .accessibilityIdentifier("maintenance")
+                        }
+                    }
+                }
                 ForEach(Category.allCases, id: \.self) { category in
                     let metrics = readings.filter { $0.definition.category == category }
-                    if !metrics.isEmpty || (category == .vehicle && showWarnings) {
+                    if !metrics.isEmpty {
                         Section(category.title(for: session.vehicle)) {
                             ForEach(metrics) { metric in
                                 NavigationLink {
@@ -82,21 +113,6 @@ struct DiagnosticsView: View {
                                     ReadingRow(metric: metric)
                                 }
                                 .accessibilityIdentifier("reading.\(metric.rawValue)")
-                            }
-                            if category == .vehicle && showWarnings {
-                                NavigationLink {
-                                    WarningLightsView()
-                                } label: {
-                                    Label {
-                                        Text("Warning Lights")
-                                    } icon: {
-                                        Image(systemName: "exclamationmark.triangle.fill")
-                                            .foregroundStyle(
-                                                session.warningLights?.active == true
-                                                    ? Color.orange : .accentColor)
-                                    }
-                                }
-                                .accessibilityIdentifier("warningLights")
                             }
                         }
                     }
@@ -114,7 +130,9 @@ struct DiagnosticsView: View {
             .onDisappear { session.showingDiagnostics = false }
             .searchable(text: $search, prompt: "Search readings")
             .overlay {
-                if readings.isEmpty && extra.isEmpty && !showWarnings && !search.isEmpty {
+                if readings.isEmpty && extra.isEmpty && !showWarnings && !showMaintenance
+                    && !search.isEmpty
+                {
                     ContentUnavailableView.search(text: search)
                 }
             }

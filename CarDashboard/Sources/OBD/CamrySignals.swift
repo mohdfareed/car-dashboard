@@ -1,8 +1,15 @@
 // Adapted from OBDb/Toyota-Camry by OBDb contributors, CC BY-SA 4.0.
 // https://github.com/OBDb/Toyota-Camry/blob/ec3122d30aaaf34ec173dda20a03ff37bdb50b76/signalsets/v3/default.json
-// This subset translates the 2125, 2128, 2182 and 213D signal definitions to Swift.
+// Additional 2141 definition from https://github.com/OBDb/Toyota-Camry/blob/51ba9b0e9e649944152f39ed8fc03c000c22598c/signalsets/v3/default.json
 // Adapted signal definitions licensed under https://creativecommons.org/licenses/by-sa/4.0/
 enum CamrySignals {
+    // OBDb 7C0.7C8.2141. A 2009 sample reports 100 miles per step.
+    // This is a reset counter candidate, never absolute mileage or oil quality.
+    static func serviceMiles(_ bytes: [UInt8]) -> Int? {
+        guard bytes.count == 1, let value = bytes.first, value != 0xFF else { return nil }
+        return Int(value) * 100
+    }
+
     static func odometer(_ bytes: [UInt8]) -> OdometerReadings.Result {
         guard bytes.count == 3 else { return .unrecognized }
         let kilometers = bytes.reduce(0) { ($0 << 8) | Int($1) }

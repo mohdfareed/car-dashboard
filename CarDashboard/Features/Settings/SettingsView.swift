@@ -30,7 +30,7 @@ struct SettingsView: View {
                     NavigationLink {
                         AlertsView()
                     } label: {
-                        Label("Alerts", systemImage: "bell.badge")
+                        Label("Alarms", systemImage: "bell.badge")
                     }
                 }
                 Section("Dashboard") {
@@ -185,6 +185,18 @@ private struct AboutView: View {
                                 destination: URL(
                                     string:
                                         "https://github.com/OBDb/Toyota-Camry/blob/ec3122d30aaaf34ec173dda20a03ff37bdb50b76/signalsets/v3/default.json"
+                                )!)
+                            Link(
+                                "Experimental oil counter",
+                                destination: URL(
+                                    string:
+                                        "https://github.com/OBDb/Toyota-Camry/blob/51ba9b0e9e649944152f39ed8fc03c000c22598c/signalsets/v3/default.json#L729-L732"
+                                )!)
+                            Link(
+                                "Toyota comparison references",
+                                destination: URL(
+                                    string:
+                                        "https://github.com/commaai/opendbc/blob/master/opendbc/dbc/generator/toyota/_toyota_2017.dbc"
                                 )!)
                             Link(
                                 "Toyota tire pressure reference",

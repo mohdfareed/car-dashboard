@@ -53,8 +53,8 @@ Bluetooth connection and Home Screen summary.
 **Settings → Vehicle → Connect in Background** is on by default for the saved
 CX. You can switch apps or lock your phone during a trip. Background reads
 cover engine speed, road speed, fuel use and fuel level where supported.
-Enabled alerts also request coolant and check engine status. On a supported
-Camry, a fresh stop can trigger a parked tire scan.
+Additional background reads follow the notification choices in **Alarms**.
+A fresh stop in Park can trigger a tire scan on a supported Camry.
 **Keep Screen On** only affects the visible dashboard.
 
 After a Bluetooth dropout, the app asks iOS to wait for the saved adapter.
@@ -99,6 +99,33 @@ Only share with someone you trust. Times, speed, faults and other readings
 can be sensitive. The recorder excludes identification replies, peripheral
 names and Bluetooth IDs. See the [privacy policy](CarDashboard/Resources/Privacy.md).
 
+### Guided vehicle discovery
+
+Choose **Settings → Developer → Vehicle Discovery** for a guided visit
+instead of **Record Test**. Both use the same local recorder and limits.
+
+1. Park outdoors, shift to Park and apply the parking brake. Start before
+   pairing or while connected. Wait for the extra engine readings, then
+   compare the physical indicators with what the app reports. Never
+   deliberately trigger a fault.
+2. Follow the checks you want. The app requires fresh zero speed and Park
+   for guided captures. Compare the odometer, oil counter and tire readings.
+   For a control, record its starting state, change just that control, then
+   restore it and capture again. Skip unavailable or unsafe checks.
+3. For the optional drive, start while parked and put the phone away.
+   Return to the guide in Park. Choose **Finish & Save** and share the
+   recording privately, even if some checks failed.
+4. For more evidence, open the saved discovery in **Developer → Saved tests**
+   and choose **Start Follow-Up**. Select the check to revisit in the same
+   car. Each visit has a separate file with the same random test ID and a
+   new visit number. An incomplete check takes priority over a failed one.
+
+The CX briefly listens for a single filtered frame per capture. Door,
+lighting and climate checks use candidate IDs from
+[later Toyota models](https://github.com/commaai/opendbc/blob/master/opendbc/dbc/generator/toyota/_toyota_2017.dbc).
+Only reversible bit changes go into the report. A match is a lead for
+further verification. It never becomes a live sensor automatically.
+
 ### Checking the Camry odometer
 
 With the CX connected and the Camry in Park, open **Settings → Developer →
@@ -113,29 +140,51 @@ CAN 611 uses a tentative interpretation from
 The app keeps results on the Developer screen for the current connection.
 Mileage stays out of recordings, vehicle history and widgets.
 
-### Alerts
+### Alarms
 
-In **Settings → Alerts**, allow local notifications and choose the alerts
-you want. All start off. Low fuel uses a percentage. Check engine follows
-the reported lamp. Choose coolant and pressure limits for your vehicle.
-Thresholds apply across profiles. The widget also shows triggered signs.
+**Diagnostics → Alarms** shows active signs and available readings. The
+Dashboard and Home Screen widget share the same signs. In **Settings →
+Alarms**, each switch controls a local notification. All start off.
+Simulation can demonstrate both types of alarm without posting notifications.
 
-While background trip tracking is active, the app targets 15 seconds between
-fuel levels and check engine readings and 10 seconds between coolant readings.
-These intervals depend on iOS and adapter response times. Tire pressure
-needs a successful parked scan. Alerts name assigned wheels and otherwise
-use sensor numbers. A missing reading cannot rearm an alert.
-Small fluctuations near a limit won't repeat
-notifications. Recognized vehicles remember alerts across connections.
-Without a saved vehicle, a new connection starts fresh. Simulation never
-sends notifications. Always follow the vehicle’s instruments.
+- **Sensor alarms** follow the check engine, ABS, brake and slip indicators
+  when reported. The airbag light is available only in Simulation.
+- **Generated alarms** use available readings. The Camry profile starts at
+  15% fuel, 105 °C coolant and 30 seconds of running voltage outside
+  12–15.5 V. These are app advisories. Voltage alone cannot diagnose a
+  battery or alternator. Use **Alarm Limits** to adjust the profile.
+  Oil and transmission temperatures require personal limits.
+- **Low tire pressure** needs a parked scan and the cold pressure from the
+  driver’s door label, confirmed in **Vehicle Information** for that car.
+  Alerts name assigned wheels or use sensor numbers.
+
+Small fluctuations and missing samples don't rearm notifications. Recognized
+vehicles remember issued notifications across connections. Background work
+is limited to trip data, parked tire scans and enabled alarm inputs. iOS
+can delay readings and widget updates. Follow the vehicle’s instruments.
+
+### Oil reminders
+
+In **Diagnostics → Maintenance**, choose an interval and confirm **Mark Oil
+Changed Today** after an oil change. This resets only the app’s calendar
+for the connected, verified car. It checks for a reminder when connected,
+starting two weeks before the due date. No mileage entry is needed.
+
+**Vehicle Discovery → Check the oil counter** is experimental. The
+[OBDb definition](https://github.com/OBDb/Toyota-Camry/blob/51ba9b0e9e649944152f39ed8fc03c000c22598c/signalsets/v3/default.json#L729-L732)
+is unverified on the 2010 Camry. Only enable it after comparing the reading
+with your records. For a matching VIN the app then checks it once per
+connection in Park with the app open. The mileage reminders use the
+[US Camry instrument thresholds](https://www.carmanualsonline.info/toyota-camry-2010-xv40-8-g-owners-manual/44)
+of about 4,500 and 5,000 miles since reset. A counter reset never records
+an oil change. Neither option writes to the vehicle.
 
 ### Camry diagnostics
 
 Select the Camry profile or start Simulation. In **Edit Dashboard**, add
 **Gear selector**, **Tire pressure** or **Transmission fluid**. The selector
-shows P/R/N/D. **Diagnostics → Warning Lights** shows any available ABS,
-brake and slip lamp readings. The airbag lamp is simulation-only. Missing
+shows P/R/N/D. **Diagnostics → Alarms** shows any available ABS,
+brake and slip lamp readings. Missing
 replies never indicate that a warning is off. Live support depends on the car.
 
 The CX briefly pauses engine polling for one tire scan when connected at
@@ -199,8 +248,7 @@ address matches. The dashboard and Diagnostics share these availability rules.
 
 The [reader](CarDashboard/Sources/OBD) handles 11-bit CAN responses, discovers
 supported parameters and prioritizes dashboard readings. Commands to the CX
-are serialized and spaced at least 100 ms apart. The app requests only
-readings it can decode. It uses standard
+are serialized and spaced at least 100 ms apart. It uses standard
 OBD-II services 01, 02, 03, 07, 09 and 0A. Service 09 checks for supported
 identifiers once per connection. Profile matching uses the
 [US VIN check digit](https://www.law.cornell.edu/cfr/text/49/565.15)
@@ -256,8 +304,8 @@ For offline diagnosis on a Mac, put a copy in the Git-ignored
 in `./Scripts/replay.sh build/captures/CX-example.jsonl`.
 The tool compiles the app’s Swift decoders and feeds recorded responses
 to the reader in order. It never connects to Bluetooth. It prints coverage,
-first decoded values and failed or incomplete exchanges. It skips withheld
-identification data. It cannot reproduce iOS pairing or radio timing.
+first decoded values, discovery steps and failed or incomplete exchanges.
+It skips withheld identity, mileage and monitored data. It cannot reproduce iOS pairing or radio timing.
 Recreate failures with synthetic frames before adding regression tests.
 
 Run `fastlane check`, `fastlane build` or `fastlane test` from the repository

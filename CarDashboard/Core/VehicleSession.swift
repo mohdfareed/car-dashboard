@@ -17,15 +17,18 @@ final class VehicleSession {
     private(set) var identity = VehicleIdentity()
     private(set) var savedVehicle: SavedVehicle?
     private var connectedProfile: Vehicle?
-    private let notifications: AlertNotifications?
-    private var alertMonitor = AlertMonitor()
+    let notifications: AlertNotifications?
+    var alertMonitor = AlertMonitor()
+    var serviceCounterMiles: Int?
+    var serviceChecked = false
+    var simulatedOilChange: Date?
+    var simulatedGenerated = false
+    private var originalFuel: Double?
+
     var vehicle: Vehicle {
         source == .simulation ? Drive.vehicle : connectedProfile ?? preferences.vehicle ?? .generic
     }
 
-    var alerts: AlertSettings {
-        vehicle.profile.alerts(preferences.alerts, coldTirePSI: savedVehicle?.coldTirePSI)
-    }
     @ObservationIgnored private var lastCheckpoint = Date.distantPast
     @ObservationIgnored private var trip = Trip()
     private(set) var estimate = RangeEstimate()
@@ -48,9 +51,12 @@ final class VehicleSession {
             preferences.vehicle = vehicle
             estimate = RangeEstimate()
         }
-        resetAlerts([.fuel, .coolant, .pressure], for: savedVehicle)
+        resetAlerts(Set(VehicleAlert.allCases.filter { $0 != .engine }), for: savedVehicle)
         resetVehicleReadings()
         resetTrip()
+        for metric in [Metric.fuel, .coolant, .oil] { evaluateMeasurement(metric) }
+        evaluateService()
+        captureSnapshot()
     }
 
     private func identify(_ info: VehicleIdentity) {
@@ -81,8 +87,13 @@ final class VehicleSession {
         if savedVehicle === saved {
             alertMonitor = AlertMonitor()
             savedVehicle = nil
+            serviceCounterMiles = nil
+            serviceChecked = false
             estimate = RangeEstimate()
             tires?.order = nil
+            for metric in [Metric.fuel, .coolant, .oil, .transmissionTemperature] {
+                evaluateMeasurement(metric)
+            }
             resetTrip()
         }
         history.remove(saved)
@@ -165,72 +176,24 @@ final class VehicleSession {
         else { return }
         saved.coldTirePSI = psi
         resetAlerts([.pressure], for: saved)
-        if saved === savedVehicle { captureSnapshot() }
+        if saved === savedVehicle {
+            evaluateTires()
+            captureSnapshot()
+        }
     }
 
-    private func resetAlerts(_ changed: Set<VehicleAlert>, for saved: SavedVehicle?) {
-        saved?.notifiedAlerts?.removeAll { key in changed.contains { $0.rawValue == key } }
-        history.save()
+    func resetAlerts(_ changed: Set<VehicleAlert>, for saved: SavedVehicle?) {
+        if let saved {
+            saved.notifiedAlerts?.removeAll { key in changed.contains { $0.rawValue == key } }
+            history.save()
+        }
         if saved === savedVehicle {
             alertMonitor.reset(changed)
             recordSettings()
         }
     }
 
-    private func recordAlert(_ alert: VehicleAlert, _ value: Double?, complete: Bool = true) {
-        guard source == .obd, state == .live, let value else { return }
-        let settings = alerts
-        let previous = alertMonitor.notified
-        let send = alertMonitor.record(
-            alert, value: value, settings: settings, complete: complete,
-            authorized: notifications?.authorized == true)
-        if previous != alertMonitor.notified, let savedVehicle {
-            savedVehicle.notifiedAlerts = alertMonitor.notified.map(\.rawValue).sorted()
-            history.save()
-        }
-        if recorder.active != nil {
-            let state = alertMonitor.active.contains(alert) ? "active" : "clear"
-            recorder.log(
-                .alert, alert.rawValue,
-                "\(value) · \(state) · \(send ? "posting" : "no notification")")
-        }
-        if send {
-            let message: String
-            if alert == .pressure, let tires, let limit = settings.pressureKPa {
-                message = tires.lowPressureMessage(below: limit, units: units)
-            } else {
-                message = alert.message(value, units: units)
-            }
-            let recording = recorder.active
-            notifications?.post(alert, message: message) { [weak recorder] accepted in
-                guard let recording, recorder?.active == recording else { return }
-                recorder?.log(
-                    .alert, alert.rawValue, accepted ? "Accepted by iOS" : "Scheduling failed")
-            }
-        }
-    }
-
-    private func recordEngineAlert() {
-        guard let light = diagnostics.readiness?.checkEngine else { return }
-        recorder.check(.engineLight, true, light ? "On" : "Off")
-        recordAlert(.engine, light ? 1 : 0)
-    }
-
-    var activeWarnings: [VehicleWarning] {
-        var signs: [VehicleWarning] = []
-        if diagnostics.readiness?.checkEngine == true { signs.append(.engine) }
-        if warningLights?.abs == true { signs.append(.abs) }
-        if warningLights?.brake == true { signs.append(.brake) }
-        if warningLights?.slip == true { signs.append(.slip) }
-        if warningLights?.airbag == true { signs.append(.airbag) }
-        for alert in VehicleAlert.allCases
-        where alert != .engine && alertMonitor.active.contains(alert) {
-            signs.append(alert.sign)
-        }
-        return signs
-    }
-
-    private func captureSnapshot() {
+    func captureSnapshot() {
         guard source == .obd, state == .live else { return }
         widget?.capture(warnings: activeWarnings, vehicleKey: savedVehicle?.key) { date in
             makeSnapshot(name: vehicle.name, at: date)
@@ -264,22 +227,10 @@ final class VehicleSession {
         didSet {
             preferences.save(to: defaults)
             if preferences.alerts != oldValue.alerts
+                || preferences.alarmLimits != oldValue.alarmLimits
                 || preferences.connectInBackground != oldValue.connectInBackground
             {
                 recordSettings()
-            }
-            if preferences.alerts != oldValue.alerts {
-                let changed = preferences.alerts.changes(from: oldValue.alerts)
-                alertMonitor.reset(changed)
-                if source == .obd {
-                    for vehicle in history.vehicles {
-                        vehicle.notifiedAlerts?.removeAll { key in
-                            changed.contains { $0.rawValue == key }
-                        }
-                    }
-                    history.save()
-                    captureSnapshot()
-                }
             }
             if preferences.color != oldValue.color || preferences.appearance != oldValue.appearance
             {
@@ -304,7 +255,7 @@ final class VehicleSession {
     private(set) var state = ConnectionState.offline
     var issue: ConnectionIssue? { adapter.issue }
     var adapterID: UUID? { adapter.savedID }
-    @ObservationIgnored private var inBackground = false
+    @ObservationIgnored private(set) var inBackground = false
     @ObservationIgnored private var stoppedSince: Date?
     private var canConnectInBackground: Bool {
         adapter.supportsBackground && adapterID != nil && preferences.connectInBackground
@@ -330,9 +281,10 @@ final class VehicleSession {
         case idle, requested, reading, parkRequired
         case finished(OdometerReadings)
     }
-    private(set) var odometerTest = OdometerTest.idle
+    var odometerTest = OdometerTest.idle
     private var engineID: UInt16?
-    private var vehiclePolling: VehiclePolling?
+    private var advertised: Set<UInt8> = []
+    private(set) var vehiclePolling: VehiclePolling?
 
     // Before detection the picker can describe the selected profile. Only a matched
     // engine gets a polling schedule. A successful read is still needed for 'supported'.
@@ -418,9 +370,9 @@ final class VehicleSession {
             authorized: notifications?.authorized == true)
     }
 
-    func startRecording() {
+    func startRecording(visit: DiscoveryVisit? = nil) {
         guard source == .obd, recorder.active == nil else { return }
-        recorder.start()
+        recorder.start(visit: visit)
         guard recorder.active != nil else { return }
         recorder.log(.session, connectionTitle, vehicle.rawValue)
         adapter.recordStatus()
@@ -437,6 +389,7 @@ final class VehicleSession {
         }
         if state == .live {
             recorder.check(.setup, true, "Already running")
+            recorder.capabilities(advertised, extraCount: additional.count)
             if let engineID { recorder.log(.session, "Engine", String(format: "%03X", engineID)) }
             recorder.identification(identity, profile: vehicle)
         }
@@ -455,6 +408,10 @@ final class VehicleSession {
         stoppedSince = nil
         refreshUnits()
         if source == .obd { widget?.clearPreview() }
+        if state == .live && savedVehicle?.oilChangedAt != nil {
+            evaluateService()
+            captureSnapshot()
+        }
         guard state == .offline, !adapter.scanning, !retryScheduled else { return }
         if source == .simulation {
             simulate()
@@ -468,6 +425,7 @@ final class VehicleSession {
         recorder.log(
             .session, "Background",
             inBackground ? "Trip polling enabled" : "No background connection")
+        recorder.discovery?.interrupt()
         if tireScan == .requested { tireScan = .idle }
         if odometerTest == .requested || odometerTest == .reading { odometerTest = .idle }
         if source == .simulation {
@@ -536,6 +494,7 @@ final class VehicleSession {
         task = nil
         expiry?.cancel()
         expiry = nil
+        advertised = []
         engineID = nil
         stoppedSince = nil
         state = .offline
@@ -578,6 +537,22 @@ final class VehicleSession {
         guard source == .simulation else { return }
         simulatedWarnings = enabled
         warningLights = Drive.warnings(enabled: enabled)
+    }
+
+    func simulateGeneratedAlarms(_ enabled: Bool) {
+        guard state == .simulation, simulatedGenerated != enabled else { return }
+        if enabled {
+            originalFuel = readings[.fuel]?.value
+        } else {
+            readings[.fuel]?.record(originalFuel)
+        }
+        simulatedGenerated = enabled
+        evaluateService()
+        var sample = Drive.tires(at: .now, low: enabled)
+        sample.order = tires?.order
+        tires = sample
+        evaluateTires()
+        sampleSimulation(seconds: 0, at: .now)
     }
 
     private func configure(_ metrics: [Metric]) {
@@ -626,13 +601,22 @@ final class VehicleSession {
         gear = drive == .idle ? .park : .drive
         readings[.transmissionTemperature]?.record(76 + 6 * sin(seconds / 52), at: date)
         if tires == nil || date.timeIntervalSince(tires?.date ?? .distantPast) >= 60 {
-            var sample = Drive.tires(at: date)
+            var sample = Drive.tires(at: date, low: simulatedGenerated)
             if let tires { sample.order = tires.order }
             tires = sample
             tireScan = .complete
         }
         warningLights = Drive.warnings(enabled: simulatedWarnings)
+        if simulatedGenerated {
+            readings[.fuel]?.record(8, at: date)
+            readings[.coolant]?.record(112, at: date)
+        }
         updateTrip(at: date)
+        evaluateMeasurement(.fuel, at: date)
+        evaluateMeasurement(.coolant, at: date)
+        evaluateMeasurement(.oil, at: date)
+        evaluateMeasurement(.voltage, at: date)
+        evaluateMeasurement(.transmissionTemperature, at: date)
     }
 
     private func startOBD() {
@@ -661,6 +645,12 @@ final class VehicleSession {
         tires = nil
         tireScan = .idle
         odometerTest = .idle
+        recorder.discovery?.resetConnection()
+        serviceCounterMiles = nil
+        serviceChecked = false
+        simulatedOilChange = nil
+        simulatedGenerated = false
+        originalFuel = nil
         for metric in Metric.allCases where metric.isVehicleSpecific {
             supported.remove(metric)
             readings[metric] = nil
@@ -689,7 +679,9 @@ final class VehicleSession {
 
     // Run inside the poll loop so only one operation owns the adapter, including
     // during the temporary protocol switch. Require new speed and selector replies.
-    private func testOdometer(_ reader: OBDReader, speed: Double?) async throws {
+    func testOdometer(_ reader: OBDReader, speed: Double?, guide: VehicleDiscovery? = nil)
+        async throws
+    {
         guard let polling = vehiclePolling, let read = polling.requests.odometer,
             !inBackground, speed == 0, let measured = readings[.speed]?.updatedAt
         else {
@@ -699,10 +691,14 @@ final class VehicleSession {
         odometerTest = .reading
         func active() -> Bool {
             polling === vehiclePolling && odometerTest == .reading && !inBackground
+                && (guide == nil || (guide === recorder.discovery && guide?.waiting == true))
         }
         let selector = try await polling.readSelector(reader)
         try Task.checkCancellation()
-        guard active() else { return }
+        guard active() else {
+            odometerTest = .idle
+            return
+        }
         record(.selector(selector))
         guard selector == .park, Date.now.timeIntervalSince(measured) < 3 else {
             odometerTest = .parkRequired
@@ -710,7 +706,10 @@ final class VehicleSession {
         }
         let result = try await read(reader, active)
         try Task.checkCancellation()
-        guard active(), let result else { return }
+        guard active(), let result else {
+            odometerTest = .idle
+            return
+        }
         odometerTest = .finished(result)
     }
 
@@ -739,18 +738,22 @@ final class VehicleSession {
         guard canReadTires, gear == .park || (manual && !inBackground && gear == nil),
             let measured = readings[.speed]?.updatedAt, Date.now.timeIntervalSince(measured) < 3
         else { return }
+        _ = try await scanTires(reader, polling: polling, manual: manual)
+    }
+
+    func scanTires(_ reader: OBDReader, polling: VehiclePolling, manual: Bool) async throws -> Int {
         recorder.log(
             .session, manual ? "Manual tire scan" : "Automatic tire scan",
             inBackground ? "Background" : "Foreground")
         tireScan = .reading
         var sample = try await polling.readTires(reader)
         try Task.checkCancellation()
-        guard polling === vehiclePolling else { return }
+        guard polling === vehiclePolling else { return 0 }
         tireScan = sample == nil ? .unavailable : .complete
         sample?.order = savedVehicle?.tireOrder ?? tires?.order
         guard let sample else {
             recorder.check(.tires, false, "No valid pressure readings")
-            return
+            return 0
         }
         tires = sample
         supported.insert(.tirePressure)
@@ -759,11 +762,12 @@ final class VehicleSession {
         let pressures = (sample.wheels ?? sample.sensors).compactMap(\.kPa)
         recorder.check(.tires, pressures.count >= 4, "\(pressures.count) sensors reporting")
         if recorder.active != nil { recorder.log(.decoded, "Tires", sample.summary(psi: false)) }
-        recordAlert(.pressure, pressures.min(), complete: pressures.count >= 4)
+        evaluateTires()
         captureSnapshot()
+        return pressures.count
     }
 
-    private func record(_ update: VehiclePolling.Update) {
+    func record(_ update: VehiclePolling.Update) {
         switch update {
         case .selector(let selector):
             recorder.check(.selector, selector != nil, selector?.name ?? "No valid reading")
@@ -777,6 +781,10 @@ final class VehicleSession {
                 readings[.transmissionTemperature] = Reading()
             }
             readings[.transmissionTemperature]?.record(temperature)
+            if temperature != nil {
+                evaluateMeasurement(.transmissionTemperature)
+                captureSnapshot()
+            }
         case .lights(let warnings):
             recorder.check(
                 .lamps, warnings != nil, warnings == nil ? "No valid reading" : "Received")
@@ -786,6 +794,9 @@ final class VehicleSession {
                     "ABS \(warnings.abs) brake \(warnings.brake) slip \(warnings.slip)")
             }
             warningLights = warnings
+            for alarm in VehicleAlert.lamps {
+                if let on = sensorState(alarm) { recordAlert(alarm, on ? 1 : 0) }
+            }
             captureSnapshot()
         }
     }
@@ -832,6 +843,7 @@ final class VehicleSession {
         identify(info)
         recorder.identification(info, profile: vehicle)
         recordSettings()
+        advertised = reader.supported
         engineID = reader.ecu
         resetVehicleReadings()
         configure(reader.parameters.map(\.metric))
@@ -912,23 +924,44 @@ final class VehicleSession {
                     state = .live
                     widget?.clearPreview()
                     refreshDiagnostics()
+                    evaluateService()
                 }
-                if parameter.metric == .fuel { recordAlert(.fuel, value) }
-                if parameter.metric == .coolant { recordAlert(.coolant, value) }
+                evaluateMeasurement(parameter.metric)
                 captureSnapshot()
                 if samples >= 12 { widget?.save() }
             } else {
+                if parameter.metric == .voltage || parameter.metric == .rpm {
+                    alertMonitor.interruptVoltage()
+                }
                 misses += 1
                 if misses >= 6 { throw ConnectionIssue.noReply }
             }
             samples += 1
             if shouldEndBackgroundTrip() { throw ConnectionIssue.ignition }
-            if parameter.metric == .speed, odometerTest == .requested {
+            if parameter.metric == .speed, let guide = recorder.discovery, guide.waiting {
+                try await captureDiscovery(guide, reader: reader, speed: value)
+            } else if parameter.metric == .speed, odometerTest == .requested {
                 try await testOdometer(reader, speed: value)
             } else if parameter.metric == .speed, let value {
-                try await checkParkedScan(reader, speed: value)
+                if value > 0, let guide = recorder.discovery {
+                    if guide.driving { guide.moved = true }
+                    if guide.phase != .baseline { guide.interrupt() }
+                }
+                if value == 0 && !serviceChecked && !inBackground && recorder.discovery == nil
+                    && canUseServiceCounter && savedVehicle?.usesOilCounter == true && gear == .park
+                {
+                    try await readServiceCounter(reader)
+                } else {
+                    try await checkParkedScan(reader, speed: value)
+                }
             }
             if inBackground {
+                if value != nil, samples.isMultiple(of: 3), let polling = vehiclePolling,
+                    let update = try await polling.next(reader, background: alerts)
+                {
+                    try Task.checkCancellation()
+                    if polling === vehiclePolling { record(update) }
+                }
                 try await Task.sleep(for: .milliseconds(500))
                 continue
             }
@@ -938,13 +971,23 @@ final class VehicleSession {
                 try Task.checkCancellation()
                 if polling === vehiclePolling { record(update) }
             }
-            // Extra parameters are only needed in Diagnostics. Keep polling the instruments between them.
-            if !inBackground, showingDiagnostics, !additional.isEmpty, samples.isMultiple(of: 3) {
+            // Interleave known extra readings with the usual instruments while parked.
+            let discovering =
+                recorder.discovery?.step == .engine && readings[.speed]?.value == 0
+                && recorder.report.steps[DiscoveryStep.engine.rawValue] == nil
+                && recorder.remainingExtras > 0
+            if !inBackground, showingDiagnostics || discovering, !additional.isEmpty,
+                samples.isMultiple(of: 3)
+            {
                 let index = extraIndex % additional.count
                 let pid = additional[index].id
                 let data = try await reader.current(pid)
                 try Task.checkCancellation()
                 if showingDiagnostics { additional[index].record(data) }
+                if discovering {
+                    let decoded = data.flatMap { AdditionalParameter(pid, bytes: $0)?.value }
+                    recorder.extraReading(pid, decoded: decoded != nil)
+                }
                 extraIndex += 1
             }
         }

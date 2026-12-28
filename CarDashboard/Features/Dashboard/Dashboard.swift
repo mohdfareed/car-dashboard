@@ -162,18 +162,14 @@ struct Dashboard: View {
             .buttonStyle(.plain)
             .accessibilityIdentifier("connection")
             Spacer(minLength: 0)
-            if let lights = session.warningLights, lights.active {
+            let signs = session.activeWarnings
+            if !signs.isEmpty {
                 Button {
-                    sheet = .warnings
+                    sheet = signs == [.engine] ? .diagnostics : .warnings
                 } label: {
                     ViewThatFits(in: .horizontal) {
                         HStack(spacing: 6) {
-                            if lights.abs { Image(systemName: "abs.brakesignal") }
-                            if lights.slip { Image(systemName: "car.rear.and.tire.marks") }
-                            if lights.brake { Image(systemName: "exclamationmark.brakesignal") }
-                            if lights.airbag == true {
-                                Image(systemName: "figure.seated.side.left.airbag.on")
-                            }
+                            ForEach(signs, id: \.name) { Image(systemName: $0.symbol) }
                         }
                         .fixedSize()
                         Image(systemName: "exclamationmark.triangle.fill")
@@ -182,17 +178,8 @@ struct Dashboard: View {
                     .font(.title3)
                     .frame(minWidth: 44, minHeight: 44)
                 }
-                .accessibilityLabel("Warning lights")
+                .accessibilityLabel(signs.map(\.name).joined(separator: ", "))
                 .accessibilityIdentifier("activeWarnings")
-            }
-            if session.diagnostics.readiness?.checkEngine == true {
-                Button("Check engine", systemImage: "engine.combustion.fill") {
-                    sheet = .diagnostics
-                }
-                .labelStyle(.iconOnly)
-                .foregroundStyle(.orange)
-                .font(.title2)
-                .frame(minWidth: 44, minHeight: 44)
             }
             Button("Edit Dashboard", systemImage: "square.grid.2x2") { sheet = .editor }
                 .labelStyle(.iconOnly)

@@ -19,8 +19,8 @@ enum Drive: String, CaseIterable, Codable {
         AdditionalParameter(0x51, bytes: [1]),
     ].compactMap { $0 }
 
-    static func tires(at date: Date) -> TireSample {
-        let sensors = [228.0, 234, 221, 227].enumerated().map { index, pressure in
+    static func tires(at date: Date, low: Bool = false) -> TireSample {
+        let sensors = [low ? 162.0 : 228.0, 234, 221, 227].enumerated().map { index, pressure in
             TireSample.Sensor(id: index + 1, kPa: pressure, celsius: 31 - Double(index))
         }
         return TireSample(date: date, sensors: sensors, order: [1, 2, 3, 4])

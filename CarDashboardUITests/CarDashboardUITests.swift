@@ -110,6 +110,7 @@ struct CarDashboardUITests {
         #expect(spacing > 0 && spacing < 72)
         Attachment.record(app.screenshot().pngRepresentation, named: "Readiness.png")
         app.buttons["Back"].firstMatch.tap()
+        try verifyOilReset(app)
         app.descendants(matching: .any).matching(identifier: "Settings").firstMatch.tap()
         try #require(app.buttons["vehicle"].waitForExistence(timeout: 4))
         Attachment.record(app.screenshot().pngRepresentation, named: "Settings.png")
@@ -144,6 +145,25 @@ struct CarDashboardUITests {
         if !frame.isHittable { app.swipeUp() }
         #expect(frame.waitForExistence(timeout: 4))
         Attachment.record(app.screenshot().pngRepresentation, named: "TroubleCodes.png")
+    }
+
+    private func verifyOilReset(_ app: XCUIApplication) throws {
+        app.buttons["maintenance"].tap()
+        let mark = app.buttons["markOilChanged"]
+        try #require(mark.waitForExistence(timeout: 4))
+        let reminder = app.descendants(matching: .any).matching(identifier: "calendarReminder")
+            .firstMatch
+        mark.tap()
+        let confirmation = app.alerts.firstMatch
+        try #require(confirmation.waitForExistence(timeout: 4))
+        confirmation.buttons["Cancel"].tap()
+        try #require(confirmation.waitForNonExistence(timeout: 4))
+        #expect(!reminder.exists)
+        mark.tap()
+        try #require(confirmation.buttons["Reset Reminder"].waitForExistence(timeout: 4))
+        confirmation.buttons["Reset Reminder"].tap()
+        #expect(reminder.waitForExistence(timeout: 4))
+        app.buttons["Back"].firstMatch.tap()
     }
 
     private func verifySourceChange(_ app: XCUIApplication) throws {

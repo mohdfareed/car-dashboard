@@ -70,6 +70,13 @@ struct ConnectionView: View {
                             get: { session.simulatedWarnings }, set: session.setSimulatedWarnings)
                     )
                     .accessibilityIdentifier("simulateWarnings")
+                    Toggle(
+                        "Simulate Generated Alarms",
+                        isOn: Binding(
+                            get: { session.simulatedGenerated },
+                            set: session.simulateGeneratedAlarms)
+                    )
+                    .accessibilityIdentifier("simulateGenerated")
                 }
             } else {
                 adapterSection

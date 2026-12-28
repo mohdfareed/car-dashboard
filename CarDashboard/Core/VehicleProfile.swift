@@ -26,6 +26,8 @@ struct VehicleProfile {
     var ratedKmPerLiter: Double?
     var lowFuelPercent: Int?
     var highCoolantCelsius: Int?
+    var chargingRange: ClosedRange<Double>?
+    var oilReminderMiles: (soon: Int, due: Int)?
     var coldTirePressuresPSI: [Int] = []
     var estimatesFuelFromAirFlow = false
     var matches: (VIN) -> Bool = { _ in false }
@@ -44,6 +46,10 @@ struct VehicleProfile {
         lowFuelPercent: 15,
         // App advisory above the 2GR-FE's warmed-up range of 80–100 °C.
         highCoolantCelsius: 105,
+        // Broad app advisories for sustained running voltage, not Toyota service limits.
+        chargingRange: 12...15.5,
+        // US owner's manual, p. 436. Only use an independently confirmed reset counter.
+        oilReminderMiles: (4500, 5000),
         // The US V6 has different door labels for 16- and 17-inch wheels.
         coldTirePressuresPSI: [30, 32],
         estimatesFuelFromAirFlow: true,
@@ -62,11 +68,22 @@ struct VehicleProfile {
         return Double(psi) * 6.894757
     }
 
-    func alerts(_ choices: AlertPreferences, coldTirePSI: Int?) -> AlertSettings {
-        AlertSettings(
-            fuelPercent: choices.lowFuel ? lowFuelPercent : nil,
-            checkEngine: choices.checkEngine,
-            coolantCelsius: choices.highCoolant ? highCoolantCelsius : nil,
-            pressureKPa: choices.lowPressure ? coldTireKPa(coldTirePSI) : nil)
+    func alerts(_ choices: AlertPreferences, coldTirePSI: Int?, limits: AlarmLimits = .init())
+        -> AlertSettings
+    {
+        var voltage = chargingRange
+        if let range = voltage {
+            let low = limits.lowVoltage ?? range.lowerBound
+            let high = limits.highVoltage ?? range.upperBound
+            if low + 0.5 <= high { voltage = low...high }
+        }
+        return AlertSettings(
+            notifications: choices.notifications,
+            fuelPercent: limits.fuel ?? lowFuelPercent,
+            coolantCelsius: limits.coolant ?? highCoolantCelsius,
+            pressureKPa: coldTireKPa(coldTirePSI),
+            voltage: voltage,
+            transmissionCelsius: limits.transmission,
+            oilCelsius: limits.oil)
     }
 }

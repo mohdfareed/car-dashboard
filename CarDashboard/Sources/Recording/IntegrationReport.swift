@@ -24,13 +24,25 @@ nonisolated struct IntegrationReport {
     }
 
     var checks: [Check: Result] = [:]
+    var visit: DiscoveryVisit?
+    var steps: [String: Result] = [:]
+    var unfinished: String?
     var device = ""
     var lastFailure: String?
     var end: String?
 
     mutating func apply(_ event: TraceEvent) {
         switch event.kind {
-        case .start: device = event.detail ?? ""
+        case .start:
+            device = event.detail ?? ""
+            visit = event.visit
+        case .discovery:
+            if let passed = event.passed {
+                steps[event.name] = Result(passed: passed, detail: event.detail ?? "")
+                unfinished = nil
+            } else {
+                unfinished = event.name
+            }
         case .failure: lastFailure = event.name
         case .end: end = event.name
         case .check:

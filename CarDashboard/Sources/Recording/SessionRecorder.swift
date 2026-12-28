@@ -14,8 +14,12 @@ final class SessionRecorder {
     @ObservationIgnored private var byteCount = 0
     @ObservationIgnored private var pending: (request: OBD.Request, ms: Int)?
     @ObservationIgnored private var decoded = Set<Metric>()
+    @ObservationIgnored private var extra = Set<UInt8>()
+    private(set) var remainingExtras = 0
+    private(set) var decodedExtras = 0
     private(set) var active: URL?
     private(set) var files: [URL] = []
+    private(set) var discovery: VehicleDiscovery?
     private(set) var report = IntegrationReport()
     private(set) var problem: String?
 
@@ -33,7 +37,15 @@ final class SessionRecorder {
         } catch { problem = "Couldn’t list saved tests." }
     }
 
-    func start() {
+    func nextVisit(after previous: DiscoveryVisit?) -> DiscoveryVisit {
+        guard let previous else { return DiscoveryVisit(id: UUID(), number: 1) }
+        // A follow-up launched from the first report still gets the next visit number.
+        let visits = files.compactMap { DiscoveryVisit(file: $0) }
+            .filter { $0.id == previous.id }.map(\.number)
+        return DiscoveryVisit(id: previous.id, number: max(previous.number, visits.max() ?? 0) + 1)
+    }
+
+    func start(visit: DiscoveryVisit? = nil) {
         guard active == nil else { return }
         problem = nil
         do {
@@ -44,25 +56,34 @@ final class SessionRecorder {
             try folder.setResourceValues(flags)
             let date = Date.now.ISO8601Format(.init(includingFractionalSeconds: true))
             let stamp = date.replacingOccurrences(of: ":", with: "-")
-            let url = folder.appending(path: "CX-\(stamp)-\(UUID().uuidString.prefix(6)).jsonl")
+            let suffix =
+                visit.map { "\($0.id.uuidString)-\($0.number)" }
+                ?? String(UUID().uuidString.prefix(6))
+            let url = folder.appending(path: "CX-\(stamp)-\(suffix).jsonl")
             try Data().write(
                 to: url,
                 options: [.withoutOverwriting, .completeFileProtectionUntilFirstUserAuthentication])
             handle = try FileHandle(forWritingTo: url)
             active = url
+            discovery = visit.map { VehicleDiscovery(visit: $0) }
             started = .now
             byteCount = 0
             report = IntegrationReport()
             decoded.removeAll()
+            extra.removeAll()
+            remainingExtras = 0
+            decodedExtras = 0
             let app = Bundle.main
             let version =
                 app.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
             let build = app.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?"
             let device = UIDevice.current
-            log(
-                .start, "CarDashboard/1",
-                "\(version) (\(build)) · \(device.model) · iOS \(device.systemVersion) · \(date)"
-            )
+            append(
+                TraceEvent(
+                    kind: .start, name: "CarDashboard/1",
+                    detail:
+                        "\(version) (\(build)) · \(device.model) · iOS \(device.systemVersion) · \(date)",
+                    visit: visit))
             refresh()
             for old in files.dropFirst(4) { delete(old) }
             timer = Task { [weak self] in
@@ -80,6 +101,7 @@ final class SessionRecorder {
         append(TraceEvent(kind: .end, name: reason))
         self.handle = nil
         writes.sync { try? handle.close() }
+        discovery = nil
         active = nil
         refresh()
     }
@@ -111,7 +133,9 @@ final class SessionRecorder {
             }
         }
         byteCount += data.count
-        if [.start, .check, .failure, .end].contains(event.kind) { report.apply(event) }
+        if [.start, .check, .failure, .discovery, .end].contains(event.kind) {
+            report.apply(event)
+        }
         writes.async { [data, self] in
             do { try handle.write(contentsOf: data) } catch {
                 Task { @MainActor in
@@ -127,6 +151,11 @@ final class SessionRecorder {
     func log(_ kind: TraceEvent.Kind, _ name: String, _ detail: String? = nil) {
         guard handle != nil else { return }
         append(TraceEvent(kind: kind, name: name, detail: detail))
+    }
+
+    func checkpoint(_ step: DiscoveryStep, _ detail: String, passed: Bool? = nil) {
+        guard discovery != nil else { return }
+        append(TraceEvent(kind: .discovery, name: step.rawValue, detail: detail, passed: passed))
     }
 
     func check(_ key: IntegrationReport.Check, _ passed: Bool, _ detail: String) {
@@ -199,12 +228,18 @@ extension SessionRecorder {
         guard active != nil else { return }
         log(.session, "Background connection", background ? "On" : "Off")
         log(.alert, "Notifications", authorized ? "Authorized" : "Not authorized")
+        log(
+            .alert, "Enabled notifications",
+            alerts.notifications.map(\.rawValue).sorted().joined(separator: ", "))
         let fuel = alerts.fuelPercent.map { "\($0)%" } ?? "off"
         let coolant = alerts.coolantCelsius.map { "\($0) °C" } ?? "off"
         let pressure = alerts.pressureKPa.map { "\($0) kPa" } ?? "off"
+        let oil = alerts.oilCelsius.map { "\($0) °C" } ?? "off"
+        let fluid = alerts.transmissionCelsius.map { "\($0) °C" } ?? "off"
+        let voltage = alerts.voltage.map { "\($0.lowerBound)–\($0.upperBound) V" } ?? "off"
         log(
             .alert, "Limits",
-            "Fuel \(fuel) · Engine \(alerts.checkEngine) · Coolant \(coolant) · Pressure \(pressure)"
+            "Fuel \(fuel) · Coolant \(coolant) · Pressure \(pressure) · Oil \(oil) · Transmission \(fluid) · Voltage \(voltage)"
         )
     }
 
@@ -219,9 +254,27 @@ extension SessionRecorder {
         }
         if !reader.supported.contains(0x01) { check(.engineLight, false, "Not advertised") }
         log(.session, "Engine", String(format: "%03X", reader.ecu))
+        capabilities(reader.supported, extraCount: reader.additionalParameters.count)
+    }
+
+    func extraReading(_ pid: UInt8, decoded: Bool) {
+        guard discovery?.step == .engine, remainingExtras > 0, extra.insert(pid).inserted else {
+            return
+        }
+        remainingExtras -= 1
+        if decoded { decodedExtras += 1 }
+        let status = decoded ? "decoded" : "unavailable"
+        checkpoint(.engine, String(format: "Additional %02X · ", pid) + status)
+    }
+
+    func capabilities(_ pids: Set<UInt8>, extraCount: Int) {
+        extra.removeAll()
+        remainingExtras = extraCount
+        decodedExtras = 0
+        guard !pids.isEmpty else { return }
         log(
             .session, "Supported PIDs",
-            reader.supported.sorted().map {
+            pids.sorted().map {
                 String(format: "%02X", $0)
             }.joined(separator: " "))
     }

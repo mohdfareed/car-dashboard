@@ -17,6 +17,11 @@ struct OdometerReadings: Equatable {
     let broadcast: Result
 }
 
+/// Stationary comparisons only. Their contents are not instrument readings.
+nonisolated enum ComparisonSignal: String, CaseIterable {
+    case doors, headlights, hazards, climate
+}
+
 /// Approved supplemental reads for a specific engine and adapter combination.
 struct VehicleRequests {
     typealias Read<Value> = (OBDReader) async throws -> Value?
@@ -26,6 +31,8 @@ struct VehicleRequests {
     var fluid: Read<Double>?
     var lights: Read<WarningLights>?
     var tires: Read<TireSample>?
+    var serviceMiles: ((OBDReader, () -> Bool) async throws -> Int?)?
+    var comparison: ((OBDReader, ComparisonSignal, () -> Bool) async throws -> [UInt8]?)?
     var odometer: ((OBDReader, () -> Bool) async throws -> OdometerReadings?)?
 
     func includes(_ metric: Metric) -> Bool {

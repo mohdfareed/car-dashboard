@@ -133,8 +133,8 @@ private struct SavedVehicleSection: View {
                 } message: {
                     Text(
                         current
-                            ? "This resets the trip and removes this car’s saved profile, driving average, tire readings and wheel positions. The app can save it again on the next connection."
-                            : "This removes the saved profile, driving average, tire readings and wheel positions for this car."
+                            ? "This resets the trip and removes this car’s saved profile, driving average, tire settings, readings and oil reminders. The app can save it again on the next connection."
+                            : "This removes the saved profile, driving average, tire settings, readings and oil reminders for this car."
                     )
                 }
         } header: {

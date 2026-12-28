@@ -9,10 +9,13 @@ struct AlertsView: View {
     @State private var failed = false
 
     var body: some View {
-        @Bindable var session = session
-        let profile = session.vehicle.profile
         Form {
             Section {
+                NavigationLink {
+                    AlarmLimitsView()
+                } label: {
+                    Label("Alarm Limits", systemImage: "slider.horizontal.3")
+                }
                 if status == .notDetermined {
                     Button("Allow Notifications") {
                         Task {
@@ -30,56 +33,50 @@ struct AlertsView: View {
                         }
                     }
                 }
-                Toggle(isOn: $session.preferences.alerts.lowFuel) {
-                    alertLabel(
-                        "Low Fuel", symbol: "fuelpump",
-                        detail: profile.lowFuelPercent.map { "\($0)% or less" })
-                }
-                Toggle(isOn: $session.preferences.alerts.checkEngine) {
-                    alertLabel(
-                        "Check Engine", symbol: VehicleWarning.engine.symbol,
-                        detail: "When the car reports the light is on")
-                }
-                Toggle(isOn: $session.preferences.alerts.highCoolant) {
-                    alertLabel(
-                        "High Coolant Temperature", symbol: Metric.coolant.symbol,
-                        detail: profile.highCoolantCelsius.map { degrees in
-                            let limit = Metric.coolant.format(
-                                Double(degrees), session.units, includingUnit: true)
-                            return "Early warning at \(limit) or above"
-                        })
-                }
-                Toggle(isOn: $session.preferences.alerts.lowPressure) {
-                    alertLabel(
-                        "Low Tire Pressure", symbol: Metric.tirePressure.symbol,
-                        detail: pressureDetail)
-                }
             } footer: {
                 Text(
-                    "Your choices apply to real connections. Limits follow the vehicle profile. Notifications require permission."
+                    "Switches control notifications only. Active alarms always appear on the Dashboard and Home Screen widget. Simulation never sends notifications."
                 )
-            }
-
-            if session.source == .obd {
-                Section {
-                    NavigationLink("Vehicle Information") {
-                        VehicleInformationView()
-                    }
-                } footer: {
-                    Text(
-                        "Confirm the cold pressure on the driver’s door label for each saved car. Tire alerts use parked scans only."
-                    )
-                }
             }
 
             Section {
+                ForEach(VehicleAlert.allCases.filter(\.isSensor)) { alarm in
+                    if alarm != .airbag
+                        && (alarm == .engine || session.offersWarningLights
+                            || session.state == .offline)
+                    {
+                        notification(alarm)
+                    }
+                }
+            } header: {
+                Text("Sensor Alarms")
+            } footer: {
+                Text("Reported by the vehicle when supported. A lit indicator may be temporary.")
+            }
+            Section {
+                ForEach(VehicleAlert.allCases.filter { $0.metric != nil }) { alarm in
+                    notification(alarm)
+                }
+            } header: {
+                Text("Generated Alarms")
+            } footer: {
                 Text(
-                    "Alerts use the latest readings received from the adapter. Background updates can be delayed. Always follow your vehicle’s instruments."
+                    "Calculated from available readings. Notifications can be delayed in the background. Always follow the vehicle’s instruments."
                 )
-                .foregroundStyle(.secondary)
+            }
+            Section {
+                notification(.serviceSoon)
+                notification(.serviceDue)
+                NavigationLink("Maintenance") { MaintenanceView() }
+            } header: {
+                Text("Maintenance")
+            } footer: {
+                Text(
+                    "Only monitored with a confirmed counter or a reminder you set for this vehicle."
+                )
             }
         }
-        .navigationTitle("Alerts")
+        .navigationTitle("Alarms")
         .task(id: phase) {
             if phase == .active
                 && ProcessInfo.processInfo.environment["XCODE_RUNNING_FOR_PREVIEWS"] != "1"
@@ -92,33 +89,128 @@ struct AlertsView: View {
         }
     }
 
-    private var pressureDetail: String? {
-        let profile = session.vehicle.profile
-        guard !profile.coldTirePressuresPSI.isEmpty else { return nil }
-        guard session.source == .obd else { return "Requires a saved vehicle" }
-        guard session.offers(.tirePressure) else { return "Tire scans unavailable" }
-        guard let saved = session.savedVehicle else { return "Requires a verified VIN" }
-        guard let limit = profile.coldTireKPa(saved.coldTirePSI) else {
-            return "Confirm cold pressure in Vehicle Information"
-        }
-        let pressure = Metric.tirePressure.format(limit, session.units, includingUnit: true)
-        return "Below \(pressure) when parked"
-    }
-
-    private func alertLabel(_ title: String, symbol: String, detail: String?) -> some View {
-        Label {
-            VStack(alignment: .leading, spacing: 3) {
-                Text(title)
-                Text(detail ?? "Requires a supported vehicle profile")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
+    private func notification(_ alarm: VehicleAlert) -> some View {
+        Toggle(
+            isOn: Binding(
+                get: { session.preferences.alerts[alarm] },
+                set: { session.preferences.alerts[alarm] = $0 })
+        ) {
+            Label {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(alarm.sign.name)
+                    if let limit = session.limitDescription(alarm) {
+                        Text(limit).font(.subheadline).foregroundStyle(.secondary)
+                    }
+                }
+            } icon: {
+                Image(systemName: alarm.sign.symbol)
             }
-        } icon: {
-            Image(systemName: symbol)
         }
+        .accessibilityIdentifier("notify.\(alarm.rawValue)")
     }
 
     private func refresh() async {
         status = await AlertNotifications.shared.refresh()
+    }
+}
+
+private struct AlarmLimitsView: View {
+    @Environment(VehicleSession.self) private var session
+
+    var body: some View {
+        let profile = session.vehicle.profile
+        Form {
+            Section {
+                limit(.fuel, \.fuel, values: 5...50, fallback: profile.lowFuelPercent)
+                limit(.coolant, \.coolant, values: 80...130, fallback: profile.highCoolantCelsius)
+                limit(.oil, \.oil, values: 80...160)
+                if session.offers(.transmissionTemperature) {
+                    limit(.transmission, \.transmission, values: 80...160)
+                }
+            } header: {
+                Text(session.vehicle.name)
+            } footer: {
+                Text(
+                    "Applies to this profile. Choose personal temperature limits only when you know the appropriate values. A limit needs a supported reading."
+                )
+            }
+            if let range = session.alerts.voltage {
+                Section {
+                    voltage("Below", \.lowVoltage, value: range.lowerBound, bounds: 10...13)
+                    voltage("Above", \.highVoltage, value: range.upperBound, bounds: 14...17)
+                    Button("Use Profile Range") {
+                        var limits = session.alarmLimits
+                        limits.lowVoltage = nil
+                        limits.highVoltage = nil
+                        session.setLimits(limits, for: .voltage)
+                    }
+                } header: {
+                    Text("Charging Voltage")
+                } footer: {
+                    Text(
+                        "Uses sustained module voltage outside this range for 30 seconds with the engine running. This cannot diagnose a battery or alternator fault."
+                    )
+                }
+            }
+            if session.source == .obd {
+                Section {
+                    NavigationLink("Vehicle Information") { VehicleInformationView() }
+                } footer: {
+                    Text(
+                        "Confirm the cold tire pressure on the driver’s door label for each saved vehicle. Tire readings require a parked scan."
+                    )
+                }
+            }
+        }
+        .navigationTitle("Alarm Limits")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func limit(
+        _ alarm: VehicleAlert, _ key: WritableKeyPath<AlarmLimits, Int?>,
+        values: ClosedRange<Int>, fallback: Int? = nil
+    ) -> some View {
+        let metric = alarm.metric ?? .fuel
+        return Picker(
+            alarm.sign.name,
+            selection: Binding(
+                get: { session.alarmLimits[keyPath: key] },
+                set: { value in
+                    var limits = session.alarmLimits
+                    limits[keyPath: key] = value
+                    session.setLimits(limits, for: alarm)
+                })
+        ) {
+            if let fallback {
+                Text(
+                    "Default (\(metric.format(Double(fallback), session.units, includingUnit: true)))"
+                )
+                .tag(nil as Int?)
+            } else {
+                Text("Not set").tag(nil as Int?)
+            }
+            ForEach(values, id: \.self) { number in
+                Text(metric.format(Double(number), session.units, includingUnit: true)).tag(
+                    Optional(number))
+            }
+        }.pickerStyle(.navigationLink)
+    }
+
+    private func voltage(
+        _ title: String, _ key: WritableKeyPath<AlarmLimits, Double?>,
+        value: Double, bounds: ClosedRange<Double>
+    ) -> some View {
+        Stepper(
+            value: Binding(
+                get: { session.alarmLimits[keyPath: key] ?? value },
+                set: { next in
+                    var limits = session.alarmLimits
+                    limits[keyPath: key] = (next * 10).rounded() / 10
+                    session.setLimits(limits, for: .voltage)
+                }), in: bounds, step: 0.1
+        ) {
+            LabeledContent(
+                title, value: Metric.voltage.format(value, session.units, includingUnit: true))
+        }
     }
 }

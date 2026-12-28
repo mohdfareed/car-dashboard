@@ -6,6 +6,16 @@ struct DeveloperView: View {
     var body: some View {
         let recorder = session.recorder
         List {
+            if recorder.active == nil || recorder.discovery != nil {
+                NavigationLink {
+                    DiscoveryView()
+                } label: {
+                    Label(
+                        recorder.discovery == nil ? "Vehicle Discovery" : "Continue Discovery",
+                        systemImage: "checklist")
+                }
+                .accessibilityIdentifier("vehicleDiscovery")
+            }
             Section {
                 if recorder.active != nil {
                     Button("Finish Recording", systemImage: "stop.circle.fill") { recorder.stop() }
@@ -33,6 +43,8 @@ struct DeveloperView: View {
             } footer: {
                 if session.source == .simulation {
                     Text("End Simulation to record a real adapter test.")
+                } else if recorder.discovery != nil {
+                    Text("Return to Vehicle Discovery to continue this test.")
                 } else if recorder.active != nil && session.state == .live {
                     Text(
                         "Stay parked. Confirm the profile in Vehicle. If needed, retry a tire scan in Tire Pressure. To check background readings, enable Connect in Background in Vehicle, then lock the phone briefly."
@@ -47,7 +59,7 @@ struct DeveloperView: View {
                     )
                 }
             }
-            OdometerSection()
+            if recorder.discovery == nil { OdometerSection() }
             if recorder.active != nil { CoverageSection(report: recorder.report) }
             if !recorder.files.isEmpty {
                 Section {
@@ -58,9 +70,14 @@ struct DeveloperView: View {
                             } label: {
                                 let created = try? url.resourceValues(forKeys: [.creationDateKey])
                                     .creationDate
-                                Text(
-                                    created?.formatted(date: .abbreviated, time: .standard)
-                                        ?? url.lastPathComponent)
+                                VStack(alignment: .leading) {
+                                    if let visit = DiscoveryVisit(file: url) {
+                                        Text(visit.label).font(.headline)
+                                    }
+                                    Text(
+                                        created?.formatted(date: .abbreviated, time: .standard)
+                                            ?? url.lastPathComponent)
+                                }
                             }
                             ShareLink(item: url) {
                                 Label("Share Recording", systemImage: "square.and.arrow.up")
@@ -106,9 +123,7 @@ private struct OdometerSection: View {
                 .disabled(!session.canTestOdometer)
             }
             if case .finished(let readings) = session.odometerTest {
-                LabeledContent("Standard OBD", value: display(readings.standard))
-                LabeledContent("Toyota", value: display(readings.manufacturer))
-                LabeledContent("CAN 611", value: display(readings.broadcast))
+                OdometerValues(readings: readings)
             }
         } header: {
             Text("Odometer")
@@ -129,6 +144,18 @@ private struct OdometerSection: View {
         .privacySensitive()
     }
 
+}
+
+struct OdometerValues: View {
+    @Environment(VehicleSession.self) private var session
+    let readings: OdometerReadings
+
+    var body: some View {
+        LabeledContent("Standard OBD", value: display(readings.standard))
+        LabeledContent("Manufacturer", value: display(readings.manufacturer))
+        LabeledContent("Instrument cluster", value: display(readings.broadcast))
+    }
+
     private func display(_ result: OdometerReadings.Result) -> String {
         switch result {
         case .notAdvertised: return "Not advertised"
@@ -144,7 +171,8 @@ private struct OdometerSection: View {
     }
 }
 
-private struct RecordingDetail: View {
+struct RecordingDetail: View {
+    @Environment(VehicleSession.self) private var session
     let url: URL
     @State private var report: IntegrationReport?
     @State private var failed = false
@@ -157,6 +185,32 @@ private struct RecordingDetail: View {
                     Text(report.end ?? "Interrupted · partial recording").foregroundStyle(
                         .secondary)
                 }
+                if let visit = report.visit {
+                    Section(visit.label) {
+                        ForEach(DiscoveryStep.allCases) { step in
+                            if let result = report.steps[step.rawValue] {
+                                Label {
+                                    VStack(alignment: .leading) {
+                                        Text(step.title)
+                                        Text(result.detail).font(.subheadline).foregroundStyle(
+                                            .secondary)
+                                    }
+                                } icon: {
+                                    Image(
+                                        systemName: result.passed
+                                            ? "checkmark.circle.fill" : "arrow.clockwise.circle"
+                                    )
+                                    .foregroundStyle(result.passed ? Color.green : .orange)
+                                }
+                            }
+                        }
+                        if let pending = report.unfinished.flatMap(DiscoveryStep.init(rawValue:)) {
+                            LabeledContent("Unfinished", value: pending.title)
+                        }
+                        NavigationLink("Start Follow-Up") { DiscoveryView(previous: report) }
+                            .disabled(session.recorder.active != nil)
+                    }
+                }
                 CoverageSection(report: report)
             } else if failed {
                 Text("Couldn’t read the report. The file may still contain useful events.")
@@ -165,7 +219,7 @@ private struct RecordingDetail: View {
             }
             ShareLink(item: url) { Label("Share Recording", systemImage: "square.and.arrow.up") }
         }
-        .navigationTitle("Connection Test")
+        .navigationTitle(report?.visit == nil ? "Connection Test" : "Vehicle Discovery")
         .navigationBarTitleDisplayMode(.inline)
         .task {
             do {

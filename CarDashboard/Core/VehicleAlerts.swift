@@ -1,158 +1,205 @@
 import Foundation
-import UserNotifications
 
 struct AlertPreferences: Codable, Equatable {
-    var lowFuel = false
-    var checkEngine = false
-    var highCoolant = false
-    var lowPressure = false
+    var notifications: Set<VehicleAlert> = []
 
-    func changes(from old: Self) -> Set<VehicleAlert> {
-        var changed = Set<VehicleAlert>()
-        if lowFuel != old.lowFuel { changed.insert(.fuel) }
-        if checkEngine != old.checkEngine { changed.insert(.engine) }
-        if highCoolant != old.highCoolant { changed.insert(.coolant) }
-        if lowPressure != old.lowPressure { changed.insert(.pressure) }
-        return changed
+    subscript(alert: VehicleAlert) -> Bool {
+        get { notifications.contains(alert) }
+        set {
+            if newValue { notifications.insert(alert) } else { notifications.remove(alert) }
+        }
     }
 }
 
 extension AlertPreferences {
-    // Old limits indicate which alerts were on. They were shared across cars,
-    // so the old tire threshold cannot establish any one car's door label.
+    // Preserve both previous preference formats. Old pressure limits were shared
+    // by every car and cannot establish the current vehicle's door label.
+    private enum Previous: String, CodingKey {
+        case lowFuel, checkEngine, highCoolant, lowPressure, fuelPercent, coolantCelsius,
+            pressureKPa
+    }
+
     init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
-        let previous = try decoder.container(keyedBy: Previous.self)
-        lowFuel =
-            try values.decodeIfPresent(Bool.self, forKey: .lowFuel)
-            ?? (previous.decodeIfPresent(Int.self, forKey: .fuelPercent) != nil)
-        checkEngine = try values.decode(Bool.self, forKey: .checkEngine)
-        highCoolant =
-            try values.decodeIfPresent(Bool.self, forKey: .highCoolant)
-            ?? (previous.decodeIfPresent(Int.self, forKey: .coolantCelsius) != nil)
-        lowPressure =
-            try values.decodeIfPresent(Bool.self, forKey: .lowPressure)
-            ?? (previous.decodeIfPresent(Double.self, forKey: .pressureKPa) != nil)
-    }
-
-    private enum Previous: String, CodingKey {
-        case fuelPercent, coolantCelsius, pressureKPa
+        if let saved = try values.decodeIfPresent([String].self, forKey: .notifications) {
+            notifications = Set(saved.compactMap(VehicleAlert.init(rawValue:)))
+            return
+        }
+        let old = try decoder.container(keyedBy: Previous.self)
+        self[.fuel] =
+            try old.decodeIfPresent(Bool.self, forKey: .lowFuel)
+            ?? (old.decodeIfPresent(Int.self, forKey: .fuelPercent) != nil)
+        self[.engine] = try old.decodeIfPresent(Bool.self, forKey: .checkEngine) ?? false
+        self[.coolant] =
+            try old.decodeIfPresent(Bool.self, forKey: .highCoolant)
+            ?? (old.decodeIfPresent(Int.self, forKey: .coolantCelsius) != nil)
+        self[.pressure] =
+            try old.decodeIfPresent(Bool.self, forKey: .lowPressure)
+            ?? (old.decodeIfPresent(Double.self, forKey: .pressureKPa) != nil)
     }
 }
 
-/// Effective limits for the connected vehicle. Missing limits leave the alert inactive.
+/// Optional overrides for one profile. Temperature limits are always stored in °C.
+struct AlarmLimits: Codable, Equatable {
+    var fuel: Int?
+    var coolant: Int?
+    var oil: Int?
+    var transmission: Int?
+    var lowVoltage: Double?
+    var highVoltage: Double?
+}
+
 struct AlertSettings {
+    var notifications: Set<VehicleAlert> = []
     var fuelPercent: Int?
-    var checkEngine = false
     var coolantCelsius: Int?
     var pressureKPa: Double?
+    var voltage: ClosedRange<Double>?
+    var transmissionCelsius: Int?
+    var oilCelsius: Int?
 
-    // Intervals are in seconds. The scheduler combines these with trip requirements.
+    // Disabled notifications never hide an alarm. They only save extra background reads.
     var backgroundIntervals: [Metric: TimeInterval] {
-        coolantCelsius == nil ? [:] : [.coolant: 10]
+        var intervals: [Metric: TimeInterval] = [:]
+        if notifications.contains(.coolant), coolantCelsius != nil { intervals[.coolant] = 10 }
+        if notifications.contains(.voltage), voltage != nil { intervals[.voltage] = 8 }
+        if notifications.contains(.oil), oilCelsius != nil { intervals[.oil] = 10 }
+        return intervals
     }
 }
 
-enum VehicleAlert: String, CaseIterable {
-    case fuel, engine, coolant, pressure
+enum VehicleAlert: String, CaseIterable, Codable, Identifiable {
+    case engine, abs, brake, slip, airbag
+    case fuel, pressure, coolant, voltage, transmission, oil
+    case serviceSoon, serviceDue
+
+    var id: Self { self }
+    static let lamps: [Self] = [.abs, .brake, .slip, .airbag]
+    var isSensor: Bool { self == .engine || Self.lamps.contains(self) }
+    var isMaintenance: Bool { self == .serviceSoon || self == .serviceDue }
 
     var sign: VehicleWarning {
         switch self {
-        case .fuel: .init(name: "Low fuel", symbol: "fuelpump.fill")
         case .engine: .engine
+        case .abs: .abs
+        case .brake: .brake
+        case .slip: .slip
+        case .airbag: .airbag
+        case .fuel: .init(name: "Low fuel", symbol: "fuelpump.fill")
         case .coolant: .init(name: "High coolant temperature", symbol: "thermometer.medium")
         case .pressure: .init(name: "Low tire pressure", symbol: "tirepressure")
+        case .voltage: .init(name: "Charging voltage", symbol: "battery.25percent")
+        case .transmission:
+            .init(name: "High transmission temperature", symbol: "thermometer.transmission")
+        case .oil: .init(name: "High oil temperature", symbol: "oilcan.fill")
+        case .serviceSoon: .init(name: "Oil change soon", symbol: "wrench.fill")
+        case .serviceDue: .init(name: "Oil change due", symbol: "wrench.fill")
         }
     }
 
-    // Missing readings and small fluctuations never rearm an alert.
-    func condition(_ value: Double, settings: AlertSettings) -> Bool? {
+    var metric: Metric? {
         switch self {
+        case .fuel: .fuel
+        case .coolant: .coolant
+        case .pressure: .tirePressure
+        case .voltage: .voltage
+        case .transmission: .transmissionTemperature
+        case .oil: .oil
+        default: nil
+        }
+    }
+
+    // A nil result preserves the last state across small fluctuations.
+    func condition(_ value: Double, settings: AlertSettings) -> Bool? {
+        func hot(_ limit: Int?) -> Bool? {
+            guard let limit else { return false }
+            if value >= Double(limit) { return true }
+            return value <= Double(limit - 3) ? false : nil
+        }
+        switch self {
+        case .engine, .abs, .brake, .slip, .airbag, .serviceSoon, .serviceDue: return value == 1
         case .fuel:
             guard let limit = settings.fuelPercent else { return false }
             if value <= Double(limit) { return true }
             return value >= Double(limit + 3) ? false : nil
-        case .engine:
-            return settings.checkEngine && value == 1
-        case .coolant:
-            guard let limit = settings.coolantCelsius else { return false }
-            if value >= Double(limit) { return true }
-            return value <= Double(limit - 3) ? false : nil
+        case .coolant: return hot(settings.coolantCelsius)
+        case .transmission: return hot(settings.transmissionCelsius)
+        case .oil: return hot(settings.oilCelsius)
         case .pressure:
             guard let limit = settings.pressureKPa else { return false }
             if value < limit { return true }
             return value >= limit + 5 ? false : nil
+        case .voltage:
+            guard let range = settings.voltage else { return false }
+            if !range.contains(value) { return true }
+            return value >= range.lowerBound + 0.2 && value <= range.upperBound - 0.2 ? false : nil
         }
     }
 
     func message(_ value: Double, units: DisplayUnits) -> String {
-        switch self {
-        case .fuel: "Fuel remaining: \(Metric.fuel.format(value, units, includingUnit: true))."
-        case .engine: "The vehicle reported the check engine light."
-        case .coolant: "Coolant: \(Metric.coolant.format(value, units, includingUnit: true))."
-        case .pressure:
-            "Lowest reading: \(Metric.tirePressure.format(value, units, includingUnit: true))."
+        if let metric {
+            return "\(metric.name): \(metric.format(value, units, includingUnit: true))."
         }
+        if isMaintenance { return "Check the oil reminder in Diagnostics → Maintenance." }
+        return "The vehicle reported the \(sign.name.lowercased()) indicator."
     }
 }
 
-struct AlertMonitor {
+@Observable
+final class AlertMonitor {
     var notified: Set<VehicleAlert> = []
     private(set) var active: Set<VehicleAlert> = []
+    private var excursion: (low: Bool, start: Date, last: Date)?
 
-    mutating func reset(_ rules: Set<VehicleAlert>) {
+    func reset(_ rules: Set<VehicleAlert>) {
         active.subtract(rules)
         notified.subtract(rules)
+        if rules.contains(.voltage) { excursion = nil }
     }
 
-    mutating func record(
+    func interruptVoltage() { excursion = nil }
+
+    // Control-module voltage is an advisory, not a battery or alternator diagnosis.
+    // Require fresh engine speed and uninterrupted samples on the same side of the range.
+    func sustainedVoltage(
+        _ value: Double?, rpm: Double?, settings: AlertSettings, at now: Date
+    ) -> Double? {
+        guard let rpm, rpm > 500, let range = settings.voltage, let value,
+            value.isFinite, value > 0, value < 32
+        else {
+            excursion = nil
+            return nil
+        }
+        guard !range.contains(value) else {
+            excursion = nil
+            return value
+        }
+        let low = value < range.lowerBound
+        if let previous = excursion, previous.low == low,
+            (0...15).contains(now.timeIntervalSince(previous.last))
+        {
+            excursion = (low, previous.start, now)
+            return now.timeIntervalSince(previous.start) >= 30 ? value : nil
+        }
+        excursion = (low, now, now)
+        return nil
+    }
+
+    func record(
         _ alert: VehicleAlert, value: Double?, settings: AlertSettings,
         complete: Bool = true, authorized: Bool = true
     ) -> Bool {
-        guard let value, value.isFinite else { return false }
-        guard let on = alert.condition(value, settings: settings) else { return false }
+        guard let value, value.isFinite, let on = alert.condition(value, settings: settings)
+        else { return false }
         if on {
-            active.insert(alert)
-            return authorized && notified.insert(alert).inserted
+            if !active.contains(alert) { active.insert(alert) }
+            return authorized && settings.notifications.contains(alert)
+                && notified.insert(alert).inserted
         }
-        if complete {
-            active.remove(alert)
-            notified.remove(alert)
-        }
+        // A calendar change can remove a visible reminder while we wait for the
+        // vehicle counter. Keep the notification latch until both inputs are known.
+        if (complete || alert.isMaintenance) && active.contains(alert) { active.remove(alert) }
+        if complete && notified.contains(alert) { notified.remove(alert) }
         return false
-    }
-}
-
-final class AlertNotifications: NSObject, UNUserNotificationCenterDelegate {
-    static let shared = AlertNotifications()
-
-    private(set) var authorized = false
-
-    func refresh() async -> UNAuthorizationStatus {
-        let status = await UNUserNotificationCenter.current().notificationSettings()
-            .authorizationStatus
-        authorized = status == .authorized || status == .provisional
-        return status
-    }
-
-    nonisolated func userNotificationCenter(
-        _ center: UNUserNotificationCenter, willPresent notification: UNNotification
-    ) async -> UNNotificationPresentationOptions {
-        [.banner, .sound]
-    }
-
-    func post(
-        _ alert: VehicleAlert, message: String,
-        completion: @escaping @MainActor @Sendable (Bool) -> Void
-    ) {
-        let content = UNMutableNotificationContent()
-        content.title = alert.sign.name
-        content.body = message
-        content.sound = .default
-        let request = UNNotificationRequest(
-            identifier: "vehicle.\(alert.rawValue)", content: content, trigger: nil)
-        UNUserNotificationCenter.current().add(request) { error in
-            Task { @MainActor in completion(error == nil) }
-        }
     }
 }

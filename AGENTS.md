@@ -47,11 +47,18 @@ Check the source and project settings before assuming a design is implemented.
   to trip inputs, enabled alerts and parked tire checks. Stop polling after
   engine shutdown. Automatic tire scans need fresh zero speed and Park.
   Reconnecting can wake the adapter.
+- Sensor alarms reflect reported lamps. Generated alarms use measured values
+  and profile limits. Keep Dashboard and widget signs independent of local
+  notification preferences. An oil reminder reset needs confirmation and
+  affects only the app’s calendar for the current saved vehicle.
 - Keep diagnostics read-only unless explicitly asked to change vehicle state.
   Use synthetic or anonymized test data. Keep raw captures, vehicle identifiers
   and location history out of Git.
 - For connection tests, keep identity replies out of the recorder before
-  writing to disk. Replay private exports from `build/captures/` with
+  writing to disk. Vehicle Discovery uses the same serialized reader. Gate
+  comparisons on fresh zero speed and Park. Keep monitored frames and mileage
+  out of exports. Link follow-ups with the test ID, never a VIN.
+  Replay private exports from `build/captures/` with
   `./Scripts/replay.sh`. Use synthetic fixtures for tests and attachments.
 
 ## Design

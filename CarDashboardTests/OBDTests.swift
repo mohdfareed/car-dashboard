@@ -156,7 +156,7 @@ struct OBDTests {
 
     @Test func backgroundAlertsShareForegroundDeadlines() {
         let now = Date.now
-        let alerts = AlertSettings(checkEngine: true, coolantCelsius: 110)
+        let alerts = AlertSettings(notifications: [.engine, .coolant], coolantCelsius: 110)
         var schedule = PollSchedule(OBD.parameters)
         schedule.recorded(1, at: now)
         schedule.recorded(5, at: now)

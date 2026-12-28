@@ -123,7 +123,7 @@ struct VehicleIdentityTests {
             }
             for t in stride(from: 0, through: 600, by: 3) { drive(t) }
             let record = try #require(session.savedVehicle)
-            session.preferences.alerts.lowPressure = true
+            session.preferences.alerts[.pressure] = true
             session.setColdTirePSI(30, for: record)
             record.tireOrder = [3, 1, 4, 2]
             #expect(record.distance > 0)
@@ -204,7 +204,7 @@ struct VehicleIdentityTests {
         session.stop()
         try await connect(session, vin: TestECU.kentucky)
         let first = try #require(session.savedVehicle)
-        session.preferences.alerts.lowPressure = true
+        session.preferences.alerts[.pressure] = true
         session.setColdTirePSI(32, for: first)
         #expect(session.alerts.pressureKPa != nil)
         session.selectVehicle(.generic)
@@ -311,5 +311,61 @@ struct VehicleIdentityTests {
             #expect(info.vin == nil)
             #expect(info.calibrations.isEmpty)
         }
+    }
+
+    @Test func oilRemindersFollowOneVerifiedCarAndRequireAnExplicitCounterChoice() async throws {
+        let suite = UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        let store = try ModelContainer(
+            for: SavedVehicle.self, configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+        let adapter = TestAdapter()
+        adapter.features = [.stpx]
+        let session = VehicleSession(defaults: defaults, historyStore: store, adapter: adapter)
+        defer {
+            session.stop()
+            defaults.removePersistentDomain(forName: suite)
+        }
+        try await connect(session, vin: TestECU.kentucky)
+        let first = try #require(session.savedVehicle)
+        let today = Date.now
+        session.record(.lights(WarningLights(abs: true, brake: false, slip: false)))
+        session.record(.lights(nil))
+        #expect(session.sensorState(.abs) == nil)
+        #expect(session.activeAlarms == [.abs])
+        session.record(.lights(WarningLights(abs: false, brake: false, slip: false)))
+        #expect(session.activeAlarms.isEmpty)
+        session.useOilCounter(true, for: first)
+        #expect(first.usesOilCounter != true)
+        session.serviceCounterMiles = 5000
+        session.evaluateService()
+        #expect(session.activeAlarms.isEmpty)
+        session.useOilCounter(true, for: first)
+        #expect(session.activeAlarms == [.serviceDue])
+        session.markOilChanged(for: first, months: 6, at: today)
+        #expect(first.oilChangedAt == today && first.oilIntervalMonths == 6)
+        #expect(session.activeAlarms == [.serviceDue])
+        session.serviceCounterMiles = 0
+        session.evaluateService()
+        #expect(session.activeAlarms.isEmpty)
+        #expect(first.oilChangedAt == today)
+        session.stop()
+        try await connect(session, vin: TestECU.japan)
+        #expect(session.oilReminder.dueDate == nil)
+        session.removeOilReminder(for: first)
+        session.markOilChanged(for: first, months: 1)
+        #expect(first.oilIntervalMonths == 6)
+        session.select(.simulation)
+        session.simulateGeneratedAlarms(true)
+        session.markOilChanged(for: nil, months: 6)
+        #expect(!session.activeAlarms.contains(.serviceSoon))
+        #expect(first.oilChangedAt == today)
+        session.suspend()
+        try await connect(session, vin: TestECU.kentucky)
+        #expect(session.oilReminder.changed == today)
+        #expect(session.oilReminder.counterMiles == nil)
+        session.removeOilReminder(for: first)
+        #expect(first.oilChangedAt == nil && first.usesOilCounter == true)
+        session.selectVehicle(.generic)
+        #expect(!session.canUseServiceCounter)
     }
 }

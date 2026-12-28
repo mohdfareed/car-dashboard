@@ -9,10 +9,12 @@ extension VehicleRequests {
             selector: { try await $0.gearSelector() },
             fluid: { try await $0.transmissionTemperature() },
             lights: { try await $0.warningLights() })
+        requests.serviceMiles = { try await $0.camryServiceMiles(while: $1) }
         if features.contains(.stnKLine) {
             requests.tires = { try await $0.readTires() }
         }
         if features.contains(.stnMonitor) {
+            requests.comparison = { try await $0.comparisonFrame($1, while: $2) }
             requests.odometer = { try await $0.camryOdometer(while: $1) }
         }
         return requests
@@ -27,6 +29,16 @@ enum CamryCommand: String {
     case warningLights = "STPX H:7B0,D:213D"
     case automaticFilter = "ATCRA"
 
+    case serviceFilter = "ATCRA7C8"
+    case serviceCounter = "STPX H:7C0,D:2141"
+    case doorFilter = "ATCRA620"
+    case doorPass = "STFPA 620,7FF"
+    case lightFilter = "ATCRA622"
+    case lightPass = "STFPA 622,7FF"
+    case hazardFilter = "ATCRA614"
+    case hazardPass = "STFPA 614,7FF"
+    case climateFilter = "ATCRA382"
+    case climatePass = "STFPA 382,7FF"
     case odometer = "STPX H:7E0,D:2128"
     case rawCAN = "STP31"
     case silent = "STCMM0"
@@ -85,30 +97,69 @@ extension OBDReader {
         return data.flatMap(CamrySignals.warnings)
     }
 
+    func camryServiceMiles(while active: () -> Bool = { true }) async throws -> Int? {
+        guard active(), try await send(.serviceFilter) == "OK" else { return nil }
+        let data = active() ? try await response(.serviceCounter, ecu: 0x7C8, pid: 0x41) : nil
+        guard try await send(.automaticFilter) == "OK" else { throw ConnectionIssue.adapter }
+        return data.flatMap(CamrySignals.serviceMiles)
+    }
+
     func camryOdometer(while active: () -> Bool) async throws -> OdometerReadings? {
         guard active() else { return nil }
         let standard = try await standardOdometer()
         guard active() else { return nil }
         let toyota = try await response(.odometer, ecu: 0x7E8, pid: 0x28)
         guard active() else { return nil }
-        let broadcast = try await meterBroadcast(while: active)
+        let meter = try await listen(filter: .meterFilter, pass: .meterPass, while: active)
+        let broadcast = meter.map(Self.meterCandidate) ?? .unavailable
         return OdometerReadings(
             standard: standard, manufacturer: toyota.map(CamrySignals.odometer) ?? .unavailable,
             broadcast: broadcast)
     }
 
-    // Keep raw monitoring exclusive to this exchange. Restore normal filtering
-    // even on rejection, no frame or suspension. A transport error ends the connection.
-    private func meterBroadcast(while active: () -> Bool) async throws -> OdometerReadings.Result {
+    // Candidate IDs from later Toyota models in opendbc. Compare changes only.
+    // Each capture requests a single filtered frame in silent mode.
+    func comparisonFrame(_ signal: ComparisonSignal, while active: () -> Bool) async throws
+        -> [UInt8]?
+    {
+        let pair: (CamryCommand, CamryCommand) =
+            switch signal {
+            case .doors: (.doorFilter, .doorPass)
+            case .headlights: (.lightFilter, .lightPass)
+            case .hazards: (.hazardFilter, .hazardPass)
+            case .climate: (.climateFilter, .climatePass)
+            }
+        guard let reply = try await listen(filter: pair.0, pass: pair.1, while: active), active()
+        else { return nil }
+        let id = pair.0.rawValue.suffix(3)
+        for line in reply.split(whereSeparator: \.isNewline) {
+            let hex = line.filter { !$0.isWhitespace }
+            guard hex.hasPrefix(id), hex.allSatisfy(\.isHexDigit) else { continue }
+            var payload = hex.dropFirst(3)
+            if payload.count == 17, payload.first == "8" { payload = payload.dropFirst() }
+            guard payload.count == 16 else { continue }
+            return stride(from: 0, to: 16, by: 2).compactMap {
+                UInt8(payload.dropFirst($0).prefix(2), radix: 16)
+            }
+        }
+        return nil
+    }
+
+    // Restore CAN after no data, suspension or a rejected command. A transport
+    // error terminates the connection and the next connection starts with ATZ.
+    private func listen(filter: CamryCommand, pass: CamryCommand, while active: () -> Bool)
+        async throws -> String?
+    {
+        guard active() else { return nil }
         let mode = try await send(.protocolNumber)
-        guard mode == "6" || mode == "A6", active() else { return .unavailable }
-        guard try await send(.closeProtocol) == "OK" else { return .unavailable }
-        var result = OdometerReadings.Result.unavailable
-        for command in [CamryCommand.rawCAN, .silent, .meterFilter, .meterPass, .monitor] {
+        guard mode == "6" || mode == "A6", active() else { return nil }
+        guard try await send(.closeProtocol) == "OK" else { return nil }
+        var result: String?
+        for command in [CamryCommand.rawCAN, .silent, filter, pass, .monitor] {
             guard active() else { break }
             let reply = try await send(command)
             if command == .monitor {
-                result = Self.meterCandidate(reply)
+                result = reply
             } else if reply != "OK" {
                 break
             }

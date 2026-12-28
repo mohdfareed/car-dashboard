@@ -156,7 +156,7 @@ struct PollSchedule {
     }
 
     func needsReadiness(inBackground: Bool, alerts: AlertSettings, at now: Date = .now) -> Bool {
-        (!inBackground || alerts.checkEngine)
+        (!inBackground || alerts.notifications.contains(.engine))
             && now.timeIntervalSince(lastRead[1] ?? .distantPast) >= 15
     }
 

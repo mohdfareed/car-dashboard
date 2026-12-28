@@ -1,9 +1,28 @@
 import Foundation
 
+/// Random test identity. Never derived from an adapter, VIN or person.
+nonisolated struct DiscoveryVisit: Codable, Equatable {
+    let id: UUID
+    let number: Int
+    var label: String { "Test \(id.uuidString.prefix(6)) · Visit \(number)" }
+}
+
+extension DiscoveryVisit {
+    // The suffix lets the saved list identify visits without opening a multi-megabyte trace.
+    nonisolated init?(file: URL) {
+        let parts = file.deletingPathExtension().lastPathComponent.split(separator: "-")
+        guard let last = parts.last, let number = Int(last), number > 0,
+            let id = UUID(uuidString: parts.dropLast().suffix(5).joined(separator: "-"))
+        else { return nil }
+        self.init(id: id, number: number)
+    }
+}
+
 /// One JSON object per line. Never serialize a CBPeripheral, Error, or vehicle identity.
 nonisolated struct TraceEvent: Codable {
     enum Kind: String, Codable {
-        case start, bluetooth, session, request, response, decoded, failure, alert, check, end
+        case start, bluetooth, session, request, response, decoded, failure, alert, check,
+            discovery, end
     }
 
     var ms = 0
@@ -13,6 +32,7 @@ nonisolated struct TraceEvent: Codable {
     var reply: String?
     var elapsedMS: Int?
     var passed: Bool?
+    var visit: DiscoveryVisit?
 
     static let maxBytes = 6 * 1024 * 1024
 
@@ -40,7 +60,9 @@ extension OBD.Request {
     /// Only retain recognized responses to this exact request. Even hex can contain a VIN.
     func recordableReply(_ reply: String) -> String? {
         switch self {
-        case .information, .current(0xA6), .camry(.odometer), .camry(.monitor): return nil
+        case .information, .current(0xA6), .camry(.odometer), .camry(.monitor),
+            .camry(.serviceCounter):
+            return nil
         default: break
         }
         let lines = reply.split(whereSeparator: \.isNewline)

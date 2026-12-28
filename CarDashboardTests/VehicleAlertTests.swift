@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 import Testing
 
 @testable import CarDashboard
@@ -6,7 +7,7 @@ import Testing
 @MainActor
 struct VehicleAlertTests {
     private let enabled = AlertPreferences(
-        lowFuel: true, checkEngine: true, highCoolant: true, lowPressure: true)
+        notifications: [.fuel, .engine, .coolant, .pressure])
 
     private var settings: AlertSettings {
         VehicleProfile.camry.alerts(enabled, coldTirePSI: 30)
@@ -16,8 +17,7 @@ struct VehicleAlertTests {
         let old = Data(
             #"{"fuelPercent":5,"checkEngine":true,"pressureKPa":195}"#.utf8)
         let choices = try JSONDecoder().decode(AlertPreferences.self, from: old)
-        #expect(choices.lowFuel && choices.checkEngine && choices.lowPressure)
-        #expect(!choices.highCoolant)
+        #expect(choices.notifications == [.fuel, .engine, .pressure])
         let encoded = try JSONEncoder().encode(choices)
         #expect(try JSONDecoder().decode(AlertPreferences.self, from: encoded) == choices)
         let limits = VehicleProfile.camry.alerts(choices, coldTirePSI: nil)
@@ -28,7 +28,7 @@ struct VehicleAlertTests {
 
     @Test func thresholdsRequireAProfileAndConfirmedPressure() throws {
         let generic = VehicleProfile.generic.alerts(enabled, coldTirePSI: 32)
-        #expect(generic.checkEngine)
+        #expect(generic.notifications.contains(.engine))
         #expect(generic.fuelPercent == nil && generic.coolantCelsius == nil)
         #expect(generic.pressureKPa == nil && generic.backgroundIntervals.isEmpty)
         #expect(VehicleAlert.coolant.condition(104, settings: settings) != true)
@@ -41,7 +41,7 @@ struct VehicleAlertTests {
     }
 
     @Test func fuelWaitsForRecoveryBeforeRepeating() {
-        var monitor = AlertMonitor()
+        let monitor = AlertMonitor()
         let disabled = monitor.record(.fuel, value: 12, settings: AlertSettings())
         #expect(!disabled)
         let levels: [Double?] = [15, nil, 16, 14, 18, 14]
@@ -50,7 +50,7 @@ struct VehicleAlertTests {
     }
 
     @Test func missingSensorsCannotClearLowPressure() {
-        var monitor = AlertMonitor()
+        let monitor = AlertMonitor()
         let low = monitor.record(.pressure, value: 190, settings: settings, complete: false)
         #expect(low)
         _ = monitor.record(.pressure, value: 215, settings: settings, complete: false)
@@ -60,19 +60,153 @@ struct VehicleAlertTests {
     }
 
     @Test func independentAlertsAndPermission() {
-        var monitor = AlertMonitor()
+        let monitor = AlertMonitor()
         let denied = monitor.record(.engine, value: 1, settings: settings, authorized: false)
         #expect(!denied)
         let engine = monitor.record(.engine, value: 1, settings: settings)
         let coolant = monitor.record(.coolant, value: 110, settings: settings)
         #expect(engine && coolant)
         var choices = enabled
-        choices.lowFuel = false
-        monitor.reset(choices.changes(from: enabled))
+        choices[.fuel] = false
         let changed = VehicleProfile.camry.alerts(choices, coldTirePSI: 30)
         let repeated = monitor.record(.coolant, value: 111, settings: changed)
         #expect(!repeated)
         let sent = [1.0, 0, 1].map { monitor.record(.engine, value: $0, settings: changed) }
         #expect(sent == [false, false, true])
+    }
+
+    @Test func notificationsMigrateAndNeverGateTheIndicators() throws {
+        let old = Data(
+            #"{"lowFuel":true,"highCoolant":false,"lowPressure":true,"checkEngine":false}"#.utf8)
+        var preferences = try JSONDecoder().decode(AlertPreferences.self, from: old)
+        #expect(preferences.notifications == [.fuel, .pressure])
+        preferences[.fuel] = false
+        let muted = VehicleProfile.camry.alerts(preferences, coldTirePSI: nil)
+        let monitor = AlertMonitor()
+        #expect(!monitor.record(.fuel, value: 12, settings: muted))
+        #expect(monitor.active == [.fuel])
+        #expect(monitor.record(.fuel, value: 11, settings: settings))
+        #expect(!monitor.record(.fuel, value: 11, settings: muted))
+        #expect(!monitor.record(.fuel, value: 11, settings: settings))
+        #expect(monitor.active == [.fuel])
+        #expect(monitor.notified == [.fuel])
+        #expect(!monitor.record(.abs, value: 1, settings: muted))
+        #expect(monitor.active.contains(.abs))
+        #expect(!monitor.record(.abs, value: nil, settings: muted))
+        #expect(monitor.active.contains(.abs))
+        for alarm in VehicleAlert.allCases {
+            #expect(UIImage(systemName: alarm.sign.symbol) != nil)
+        }
+
+    }
+
+    @Test func chargingRequiresContinuousRunningSamplesOnOneSide() {
+        let monitor = AlertMonitor()
+        let start = Date.now
+        func sample(_ seconds: Double, _ volts: Double?, rpm: Double? = 900) -> Double? {
+            monitor.sustainedVoltage(
+                volts, rpm: rpm, settings: settings,
+                at: start.addingTimeInterval(seconds))
+        }
+        #expect(sample(0, 11, rpm: 0) == nil)
+        #expect(sample(10, 11) == nil)
+        #expect(sample(20, 11, rpm: nil) == nil)
+        #expect(sample(30, 11) == nil)
+        #expect(sample(40, 11) == nil)
+        #expect(sample(50, 16) == nil)
+        #expect(sample(70, 16) == nil)
+        #expect(sample(80, 16) == nil)
+        #expect(sample(90, 16) == nil)
+        #expect(sample(100, 16) == 16)
+        #expect(sample(101, 14) == 14)
+        #expect(sample(102, 11) == nil)
+        #expect(sample(103, nil) == nil)
+        #expect(sample(104, 0) == nil)
+        #expect(sample(105, .infinity) == nil)
+    }
+
+    @Test func onlyConfiguredLimitsAddPeriodicBackgroundReads() async throws {
+        let choices = AlertPreferences(notifications: [.voltage, .oil, .transmission, .brake])
+        let profile = VehicleProfile.camry
+        let defaults = profile.alerts(choices, coldTirePSI: nil)
+        #expect(defaults.backgroundIntervals == [.voltage: 8])
+        #expect(VehicleAlert.oil.condition(150, settings: defaults) == false)
+        let alarms = profile.alerts(
+            choices, coldTirePSI: nil,
+            limits: AlarmLimits(fuel: 20, coolant: 108, oil: 123, transmission: 120))
+        #expect(alarms.backgroundIntervals == [.voltage: 8, .oil: 10])
+        #expect(VehicleAlert.fuel.condition(19, settings: alarms) == true)
+        #expect(VehicleAlert.coolant.condition(104, settings: alarms) == false)
+        #expect(VehicleAlert.oil.condition(123, settings: alarms) == true)
+        #expect(VehicleAlert.transmission.condition(120, settings: alarms) == true)
+        let schedule = try #require(
+            VehiclePolling(requests: .camry(features: [.stpx]), engineID: 0x7E8))
+        var commands = [OBD.Request]()
+        let reader = OBDReader { request in
+            commands.append(request)
+            return request == .camry(.fluid) ? "NO DATA" : "OK"
+        }
+        _ = try await schedule.next(reader, background: AlertSettings())
+        #expect(commands.isEmpty)
+        _ = try await schedule.next(reader, background: defaults)
+        #expect(commands.contains(.camry(.warningLights)) && !commands.contains(.camry(.fluid)))
+        _ = try await schedule.next(reader, background: alarms)
+        #expect(commands.last == .camry(.fluid))
+        #expect(!commands.contains(.camry(.selector)))
+    }
+
+    @Test func oilReminderUsesTheFirstDueSignalAndCalendarDays() throws {
+        let due = Calendar.current.startOfDay(for: Date.now)
+        let changed = try #require(Calendar.current.date(byAdding: .month, value: -1, to: due))
+        let reminder = OilReminder(changed: changed, months: 1)
+        let date = try #require(reminder.dueDate)
+        for (days, stage): (Int, VehicleAlert?) in [
+            (15, nil), (14, .serviceSoon), (0, .serviceDue),
+        ] {
+            let now = try #require(Calendar.current.date(byAdding: .day, value: -days, to: date))
+            #expect(reminder.stage(at: now) == stage)
+        }
+        var counter = OilReminder(interval: VehicleProfile.camry.oilReminderMiles)
+        for (miles, stage): (Int, VehicleAlert?) in [
+            (4400, nil), (4500, .serviceSoon), (5000, .serviceDue), (0, nil),
+        ] {
+            counter.counterMiles = miles
+            #expect(counter.stage(at: date) == stage)
+        }
+        counter.changed = changed
+        counter.months = 1
+        #expect(counter.stage(at: date) == .serviceDue)
+    }
+
+    @Test func simulationShowsMutedWarningsInBothSurfacesAndNeverPosts() throws {
+        let suite = UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        let url = FileManager.default.temporaryDirectory.appending(path: suite)
+        let session = VehicleSession(defaults: defaults, source: .simulation, snapshotURL: url)
+        defer {
+            session.stop()
+            defaults.removePersistentDomain(forName: suite)
+            for path in [
+                url, url.appendingPathExtension("preview"),
+                url.appendingPathExtension("appearance"),
+            ] {
+                try? FileManager.default.removeItem(at: path)
+            }
+        }
+        session.activate()
+        session.setSimulatedFault(true)
+        session.simulateGeneratedAlarms(true)
+        let expected: [VehicleAlert] = [.engine, .fuel, .pressure, .coolant, .serviceSoon]
+        #expect(session.activeAlarms == expected)
+        session.preferences.alerts.notifications = Set(VehicleAlert.allCases)
+        session.sampleSimulation(seconds: 2, at: .now)
+        #expect(session.activeAlarms == expected)
+        #expect(session.alertMonitor.notified.isEmpty)
+        try SessionTests.capture(
+            NavigationStack { WarningLightsView() }.environment(session), name: "Alarms",
+            size: CGSize(width: 350, height: 670))
+        session.suspend()
+        #expect(VehicleSnapshot.forWidget(from: url)?.signs == expected.map(\.sign))
+        #expect(VehicleSnapshot.load(from: url) == nil)
     }
 }

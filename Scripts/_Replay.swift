@@ -17,7 +17,11 @@ private final class Tape {
                 guard let last = requests.last, last.name == event.name, last.kind == .request
                 else { throw Missing.mismatch }
                 requests[requests.count - 1] = event
+            case .discovery:
+                let result = event.passed.map { $0 ? "Recorded" : "Follow up" } ?? "Step"
+                print("\(event.ms) ms · \(result) · \(event.name) · \(event.detail ?? "")")
             case .start, .bluetooth, .session, .failure, .check, .end, .alert:
+                if let visit = event.visit { print(visit.label) }
                 if event.kind == .end { finished = true }
                 if event.kind == .session, event.name == "Engine",
                     let engine = UInt16(event.detail ?? "", radix: 16),
@@ -85,8 +89,11 @@ struct Replay {
                     reader = OBDReader(exchange: tape.take)
                     try await reader.prepare()
                     result = "\(reader.parameters.count) supported measurements"
-                case "ATDPN":
+                case "ATDPN" where tape.requests.dropFirst(start).prefix(3).last?.name == CamryCommand.tireProtocol.rawValue:
                     result = try await reader.readTires()?.summary(psi: false)
+                case "ATDPN", CamryCommand.serviceCounter.rawValue, CamryCommand.odometer.rawValue, "01A6":
+                    skipped += 1
+                    continue
                 case CamryCommand.selector.rawValue:
                     result = try await reader.gearSelector()?.name
                 case CamryCommand.fluid.rawValue:

@@ -43,13 +43,21 @@ final class VehiclePolling {
         return gear
     }
 
-    func next(_ reader: OBDReader) async throws -> Update? {
-        let due = min(nextSelector, nextFluid, nextLights)
+    func next(_ reader: OBDReader, background: AlertSettings? = nil) async throws -> Update? {
+        let fluid =
+            background.map {
+                $0.notifications.contains(.transmission) && $0.transmissionCelsius != nil
+            } ?? true
+        let lights =
+            background.map { !$0.notifications.isDisjoint(with: [.abs, .brake, .slip]) } ?? true
+        let due = min(
+            background == nil ? nextSelector : .distantFuture, fluid ? nextFluid : .distantFuture,
+            lights ? nextLights : .distantFuture)
         guard due <= .now else { return nil }
-        if due == nextSelector {
+        if background == nil, due == nextSelector {
             return .selector(try await readSelector(reader))
         }
-        if due == nextFluid {
+        if fluid, due == nextFluid {
             let value = try await requests.fluid?(reader)
             nextFluid = Date.now.addingTimeInterval(value == nil ? 60 : 8)
             return .fluid(value)
