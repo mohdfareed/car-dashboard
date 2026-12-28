@@ -87,7 +87,9 @@ struct DiagnosticsView: View {
                                     Image(systemName: "exclamationmark.triangle.fill")
                                         .foregroundStyle(
                                             session.activeWarnings.isEmpty
-                                                ? Color.accentColor : .orange)
+                                                ? Color.accentColor
+                                                : session.activeWarnings.warningLevel.color
+                                                    ?? .orange)
                                 }
                             }
                             .accessibilityIdentifier("warningLights")
@@ -154,6 +156,7 @@ private struct ReadingRow: View {
     var body: some View {
         let units = session.units
         let value = session.readings[metric]?.value
+        let level = session.readingLevel(metric)
         LabeledContent {
             if metric == .gear {
                 Text(session.gear?.name ?? "—")
@@ -166,6 +169,7 @@ private struct ReadingRow: View {
             } else {
                 AnimatedValue(metric.format(value, units, includingUnit: true), value: value)
                     .monospacedDigit()
+                    .foregroundStyle(level.color ?? .secondary)
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
             }
@@ -178,7 +182,13 @@ private struct ReadingRow: View {
                     }
                 }
             } icon: {
-                Image(systemName: metric.symbol)
+                if let color = level.color {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .foregroundStyle(color)
+                        .accessibilityLabel(level == .critical ? "Warning" : "Caution")
+                } else {
+                    Image(systemName: metric.symbol)
+                }
             }
         }
     }

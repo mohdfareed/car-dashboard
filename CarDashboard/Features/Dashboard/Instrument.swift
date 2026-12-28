@@ -2,7 +2,12 @@ import SwiftUI
 
 extension Metric {
     func dashboardValue(_ value: Double?, _ units: DisplayUnits) -> String {
-        guard self == .rpm, let value else { return format(value, units) }
+        guard let value else { return "—" }
+        if self == .runTime {
+            return Duration.seconds(value.rounded(.down)).formatted(
+                .time(pattern: .hourMinuteSecond))
+        }
+        guard self == .rpm else { return format(value, units) }
         return (value / 1_000).formatted(.number.precision(.fractionLength(1))) + "k"
     }
 
@@ -20,6 +25,8 @@ struct GaugeBar: View {
     let value: Double?
     let units: DisplayUnits
     let color: DialColor
+    var limits = ReadingLimits()
+    var level = ReadingLevel.normal
 
     var body: some View {
         let position = metric.fraction(value, units) ?? 0
@@ -33,9 +40,19 @@ struct GaugeBar: View {
                 let rect = CGRect(
                     x: CGFloat(step) * width, y: 0, width: max(1, width - 2), height: size.height)
                 let on = Double(step) < position * Double(steps)
-                context.fill(
-                    Path(roundedRect: rect, cornerRadius: 1.5),
-                    with: on ? gradient : .color(.secondary.opacity(0.25)))
+                let range = metric.definition.range
+                let sample =
+                    range.lowerBound + (range.upperBound - range.lowerBound)
+                    * (Double(step) + 0.5) / Double(steps)
+                let shade: GraphicsContext.Shading
+                if on {
+                    shade = level.color.map { .color($0) } ?? gradient
+                } else if value != nil, limits.high != nil, let zone = limits.level(sample).color {
+                    shade = .color(zone.opacity(0.54))
+                } else {
+                    shade = .color(.secondary.opacity(0.25))
+                }
+                context.fill(Path(roundedRect: rect, cornerRadius: 1.5), with: shade)
             }
         }
         .frame(height: 6)
@@ -49,6 +66,8 @@ struct Instrument: View {
     let value: Double?
     let units: DisplayUnits
     let color: DialColor
+    var limits = ReadingLimits()
+    var level = ReadingLevel.normal
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -59,14 +78,16 @@ struct Instrument: View {
             let size = proxy.size.width
             let center = CGPoint(x: size * 0.5, y: size * 0.49)
             ZStack {
-                DialScale(metric: metric, units: units)
+                DialScale(metric: metric, units: units, limits: limits)
                 DialProgress(
                     color: color, dark: scheme == .dark,
-                    position: fraction ?? 0, hasValue: value != nil
+                    position: fraction ?? 0, hasValue: value != nil,
+                    limits: limits, scale: metric.definition.range, level: level
                 )
                 .animation(reduceMotion ? nil : .linear(duration: 0.22), value: fraction)
                 VStack(spacing: -size * 0.012) {
                     AnimatedValue(metric.dashboardValue(value, units), value: value)
+                        .foregroundStyle(level.color ?? .primary)
                         .font(.system(size: size * 0.267, weight: .semibold, design: .rounded))
                         .monospacedDigit()
                         .lineLimit(1)
@@ -80,8 +101,12 @@ struct Instrument: View {
                 Label {
                     Text(metric.name)
                 } icon: {
-                    Image(systemName: metric.symbol)
-                        .foregroundStyle(scheme == .dark ? color.highlight : color.tint)
+                    Image(
+                        systemName: level == .normal
+                            ? metric.symbol : "exclamationmark.triangle.fill"
+                    )
+                    .foregroundStyle(
+                        level.color ?? (scheme == .dark ? color.highlight : color.tint))
                 }
                 .font(.system(size: size * 0.051, weight: .semibold))
                 .lineLimit(1)
@@ -99,6 +124,9 @@ private struct DialProgress: View, Animatable {
     let dark: Bool
     var position: Double
     let hasValue: Bool
+    let limits: ReadingLimits
+    let scale: ClosedRange<Double>
+    let level: ReadingLevel
 
     var animatableData: Double {
         get { position }
@@ -110,17 +138,36 @@ private struct DialProgress: View, Animatable {
             let diameter = size.width
             let center = CGPoint(x: diameter / 2, y: diameter * 0.49)
             func angle(_ fraction: Double) -> Angle { .degrees(140 + 260 * fraction) }
-            func arc(to fraction: Double) -> Path {
+            func arc(from start: Double = 0, to fraction: Double) -> Path {
                 Path { path in
                     path.addArc(
                         center: center, radius: diameter * 0.465,
-                        startAngle: angle(0), endAngle: angle(fraction), clockwise: false)
+                        startAngle: angle(start), endAngle: angle(fraction), clockwise: false)
                 }
             }
-            let accent = color.highlight
+            let accent = level.color ?? color.highlight
+            let tint = level.color ?? color.tint
             let track = StrokeStyle(lineWidth: diameter * 0.038, lineCap: .round)
             if hasValue {
                 context.stroke(arc(to: 1), with: .color(.secondary.opacity(0.16)), style: track)
+                // High bands sit behind progress. Low bands stay on the ticks so an
+                // empty tank can never look partly full.
+                if let high = limits.high, high < scale.upperBound {
+                    let boundary = max(
+                        0, (high - scale.lowerBound) / (scale.upperBound - scale.lowerBound))
+                    if position < boundary {
+                        let warning = max(
+                            position,
+                            boundary - limits.margin / (scale.upperBound - scale.lowerBound))
+                        if warning < boundary {
+                            context.stroke(
+                                arc(from: warning, to: boundary),
+                                with: .color(.orange.opacity(0.55)), style: track)
+                        }
+                    }
+                    context.stroke(
+                        arc(from: boundary, to: 1), with: .color(.red.opacity(0.72)), style: track)
+                }
             }
             if hasValue && position > 0 {
                 context.drawLayer { glow in
@@ -131,7 +178,7 @@ private struct DialProgress: View, Animatable {
                     glow.stroke(
                         arc(to: position),
                         with: .conicGradient(
-                            Gradient(colors: [accent, color.tint, color.tint, accent]),
+                            Gradient(colors: [accent, tint, tint, accent]),
                             center: center, angle: angle(0)), style: track)
                 }
             }
@@ -143,12 +190,19 @@ private struct DialProgress: View, Animatable {
 private struct DialScale: View {
     let metric: Metric
     let units: DisplayUnits
+    let limits: ReadingLimits
 
     var body: some View {
         Canvas { context, size in
             let diameter = size.width
             let scale = metric.scale(units)
-            let divisions = metric == .speed && units.distance == .kilometers ? 12 : 8
+            let divisions: Int
+            switch metric {
+            case .speed where units.distance == .kilometers: divisions = 12
+            case .voltage: divisions = 9
+            case .coolant: divisions = 7
+            default: divisions = scale == 0...100 ? 10 : 8
+            }
             let steps = divisions * 5
             func point(_ fraction: Double, _ radius: Double) -> CGPoint {
                 let a = Angle.degrees(140 + 260 * fraction).radians
@@ -159,11 +213,15 @@ private struct DialScale: View {
             for i in 0...steps {
                 let fraction = Double(i) / Double(steps)
                 let major = i.isMultiple(of: 5)
+                let raw = metric.definition.range
+                let color = limits.level(
+                    raw.lowerBound + fraction * (raw.upperBound - raw.lowerBound)
+                ).color
                 var mark = Path()
                 mark.move(to: point(fraction, 0.434))
                 mark.addLine(to: point(fraction, major ? 0.394 : 0.415))
                 context.stroke(
-                    mark, with: .color(.primary.opacity(major ? 0.9 : 0.38)),
+                    mark, with: .color(color ?? .primary.opacity(major ? 0.9 : 0.38)),
                     style: .init(lineWidth: diameter * (major ? 0.008 : 0.004), lineCap: .round))
                 if major {
                     let tick = scale.lowerBound + fraction * (scale.upperBound - scale.lowerBound)
@@ -176,7 +234,7 @@ private struct DialScale: View {
                         .font(
                             .system(size: diameter * fontSize, weight: .semibold, design: .rounded)
                         )
-                        .foregroundColor(.primary.opacity(0.82))
+                        .foregroundColor(color ?? .primary.opacity(0.82))
                     context.draw(label, at: point(fraction, 0.349))
                 }
             }

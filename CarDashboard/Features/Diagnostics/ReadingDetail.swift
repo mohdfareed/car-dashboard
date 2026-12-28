@@ -2,16 +2,31 @@ import Charts
 import SwiftUI
 
 struct ReadingDetail: View {
-    let metric: Metric
+    @State private var metric: Metric
     @State private var confirmingReset = false
     @Environment(VehicleSession.self) private var session
+
+    init(metric: Metric) {
+        _metric = State(initialValue: metric)
+    }
 
     var body: some View {
         let units = session.units
         let reading = session.readings[metric]
         let widget = DashboardWidget(metric)
         let selected = session.preferences.widgets.contains(widget)
+        let level = session.readingLevel(metric)
         List {
+            if case .pair = widget {
+                Picker(widget.name, selection: $metric) {
+                    ForEach(widget.metrics) { item in
+                        Text(widget.label(for: item)).tag(item)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .listRowBackground(Color.clear)
+                .listRowInsets(EdgeInsets())
+            }
             if metric == .tirePressure {
                 TireDetails()
             } else if metric == .gear {
@@ -33,10 +48,16 @@ struct ReadingDetail: View {
                                 metric.format(reading?.value, units), value: reading?.value
                             )
                             .font(.system(size: 56, weight: .semibold, design: .rounded))
+                            .foregroundStyle(level.color ?? .primary)
                             .monospacedDigit()
                             if !metric.usesFuelPrice {
                                 Text(metric.unit(units))
                                     .font(.title3.weight(.medium)).foregroundStyle(.secondary)
+                            }
+                            if let color = level.color {
+                                Image(systemName: "exclamationmark.triangle.fill")
+                                    .foregroundStyle(color)
+                                    .accessibilityLabel(level == .critical ? "Warning" : "Caution")
                             }
                         }
                         .lineLimit(1)
@@ -44,7 +65,7 @@ struct ReadingDetail: View {
                         if let reading, reading.value != nil {
                             HistoryChart(
                                 samples: reading.history, metric: metric, units: units,
-                                tint: session.preferences.color.tint)
+                                tint: session.preferences.color.tint, level: level)
                         } else {
                             Text(
                                 session.state == .live && !session.supported.contains(metric)
@@ -94,6 +115,10 @@ struct ReadingDetail: View {
                 }
                 .disabled(selected && session.preferences.widgets.count == 1)
                 .accessibilityIdentifier("toggleWidget")
+            } footer: {
+                if case .pair = widget {
+                    Text("These readings share the \(widget.name) tile.")
+                }
             }
             Section {
                 if metric.isCalculated {
@@ -117,7 +142,7 @@ struct ReadingDetail: View {
         }
         .navigationTitle(metric.name)
         .navigationBarTitleDisplayMode(.inline)
-        .onAppear { session.focusedMetric = metric }
+        .onChange(of: metric, initial: true) { session.focusedMetric = metric }
         .onDisappear { if session.focusedMetric == metric { session.focusedMetric = nil } }
     }
 }
@@ -127,6 +152,7 @@ private struct HistoryChart: View {
     let metric: Metric
     let units: DisplayUnits
     let tint: Color
+    let level: ReadingLevel
 
     var body: some View {
         let last = samples.last?.date ?? .now
@@ -141,6 +167,7 @@ private struct HistoryChart: View {
                 .lineStyle(.init(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
             if sample.date == last {
                 PointMark(x: x, y: y)
+                    .foregroundStyle(level.color ?? tint)
             }
         }
         .chartXScale(domain: last.addingTimeInterval(-60)...last)

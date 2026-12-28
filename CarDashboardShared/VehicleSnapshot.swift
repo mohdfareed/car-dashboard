@@ -1,5 +1,9 @@
 import Foundation
 
+enum ReadingLevel: String, Codable {
+    case normal, caution, critical
+}
+
 struct VehicleWarning: Codable, Equatable {
     let name: String
     let symbol: String
@@ -9,6 +13,22 @@ struct VehicleWarning: Codable, Equatable {
     static let brake = Self(name: "Brake", symbol: "exclamationmark.brakesignal")
     static let slip = Self(name: "Slip indicator", symbol: "car.rear.and.tire.marks")
     static let airbag = Self(name: "Airbag", symbol: "figure.seated.side.left.airbag.on")
+    static let fuel = Self(name: "Low fuel", symbol: "fuelpump.fill")
+    static let serviceSoon = Self(name: "Oil change soon", symbol: "wrench.fill")
+
+    var level: ReadingLevel {
+        switch self {
+        case .engine, .abs, .slip, .serviceSoon: .caution
+        default: .critical
+        }
+    }
+}
+
+extension Array where Element == VehicleWarning {
+    var warningLevel: ReadingLevel {
+        if isEmpty { return .normal }
+        return contains { $0.level == .critical } ? .critical : .caution
+    }
 }
 
 /// One local summary shared by the app and its Home Screen extension.
@@ -23,6 +43,8 @@ struct VehicleSnapshot: Codable, Equatable {
     var fillCost: String?
     var tripCost: String?
     var warnings: [VehicleWarning]?
+    var fuelLevel: ReadingLevel?
+    var fuelAttention: ReadingLevel { signs.contains(.fuel) ? .critical : fuelLevel ?? .normal }
     // Summaries from before the warning list stored just the engine lamp.
     var checkEngine: Bool?
     var signs: [VehicleWarning] { warnings ?? (checkEngine == true ? [.engine] : []) }

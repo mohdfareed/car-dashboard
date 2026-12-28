@@ -6,6 +6,12 @@ struct TireDiagram: View {
     let units: DisplayUnits
     var compact = false
     var color = Color.accentColor
+    var lowLimit: Double?
+
+    private func isLow(_ sensor: TireSample.Sensor) -> Bool {
+        guard let limit = lowLimit, let value = sensor.kPa else { return false }
+        return value < limit
+    }
 
     var body: some View {
         Group {
@@ -15,7 +21,7 @@ struct TireDiagram: View {
                     let width = min(proxy.size.width * (compact ? 0.36 : 0.4), height * 0.95)
                     HStack(spacing: compact ? 4 : 10) {
                         side(wheels[0], wheels[2])
-                        axles(width: width, height: height)
+                        axles(wheels, width: width, height: height)
                         side(wheels[1], wheels[3])
                     }
                     .frame(height: height)
@@ -24,7 +30,15 @@ struct TireDiagram: View {
                 // Wheel positions are physical, regardless of the system language.
                 .environment(\.layoutDirection, .leftToRight)
             } else if compact {
-                Text("\(sample.sensors.count) sensors").font(.headline)
+                if let low = sample.sensors.filter(isLow).compactMap(\.kPa).min() {
+                    Label(
+                        Metric.tirePressure.format(low, units),
+                        systemImage: "exclamationmark.triangle.fill"
+                    )
+                    .font(.headline).foregroundStyle(.red)
+                } else {
+                    Text("\(sample.sensors.count) sensors").font(.headline)
+                }
             } else {
                 VStack(spacing: 4) {
                     ForEach(sample.sensors) { sensor in
@@ -32,6 +46,7 @@ struct TireDiagram: View {
                             Text("Sensor \(sensor.id)").foregroundStyle(.secondary)
                             Spacer()
                             Text(sensor.pressure(psi: units.usesPSI)).font(.headline)
+                                .foregroundStyle(isLow(sensor) ? Color.red : .primary)
                             if let temperature = sensor.temperature(units.temperature) {
                                 Text(temperature).foregroundStyle(.secondary)
                                     .frame(minWidth: 56, alignment: .trailing)
@@ -61,6 +76,7 @@ struct TireDiagram: View {
     private func reading(_ sensor: TireSample.Sensor) -> some View {
         VStack(spacing: 0) {
             Text(sensor.pressure(psi: units.usesPSI))
+                .foregroundStyle(isLow(sensor) ? Color.red : .primary)
                 .font(
                     .system(compact ? .headline : .largeTitle, design: .rounded, weight: .semibold)
                 )
@@ -71,7 +87,8 @@ struct TireDiagram: View {
         }
     }
 
-    private func axles(width: CGFloat, height: CGFloat) -> some View {
+    private func axles(_ wheels: [TireSample.Sensor], width: CGFloat, height: CGFloat) -> some View
+    {
         let wheel = width * 0.22
         let length = min(height * 0.34, wheel * 2.3)
         let bar = max(2, wheel * 0.28)
@@ -86,21 +103,25 @@ struct TireDiagram: View {
             }
             .stroke(.tertiary, lineWidth: bar)
             VStack(spacing: 0) {
-                axle(wheel: wheel, length: length)
+                axle(wheels[0], wheels[1], wheel: wheel, length: length)
                 Spacer(minLength: 0)
-                axle(wheel: wheel, length: length)
+                axle(wheels[2], wheels[3], wheel: wheel, length: length)
             }
         }
         .frame(width: width, height: height)
     }
 
-    private func axle(wheel: CGFloat, length: CGFloat) -> some View {
+    private func axle(
+        _ left: TireSample.Sensor, _ right: TireSample.Sensor, wheel: CGFloat, length: CGFloat
+    ) -> some View {
         HStack(spacing: 0) {
             RoundedRectangle(cornerRadius: wheel * 0.35)
-                .fill(color.gradient).frame(width: wheel, height: length)
+                .fill((isLow(left) ? Color.red : color).gradient).frame(
+                    width: wheel, height: length)
             Spacer(minLength: 0)
             RoundedRectangle(cornerRadius: wheel * 0.35)
-                .fill(color.gradient).frame(width: wheel, height: length)
+                .fill((isLow(right) ? Color.red : color).gradient).frame(
+                    width: wheel, height: length)
         }
     }
 }

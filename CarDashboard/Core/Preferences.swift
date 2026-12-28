@@ -10,12 +10,24 @@ enum UnitSystem: String, CaseIterable, Codable {
 enum DashboardWidget: RawRepresentable, Identifiable, Hashable, Codable {
     case gauge(Metric)
     case calculation(Metric)
+    case counter(Metric)
+    case pair(Metric, Metric)
     case gear, tires
 
     init(_ metric: Metric) {
         switch metric {
         case .gear: self = .gear
         case .tirePressure: self = .tires
+        case .runTime, .warmups: self = .counter(metric)
+        case .tripDistance, .tripCost: self = .pair(.tripDistance, .tripCost)
+        case .tripFuel, .economy: self = .pair(.tripFuel, .economy)
+        case .shortTrim1, .shortTrim2: self = .pair(.shortTrim1, .shortTrim2)
+        case .longTrim1, .longTrim2: self = .pair(.longTrim1, .longTrim2)
+        case .oxygen1, .oxygen2: self = .pair(.oxygen1, .oxygen2)
+        case .lambda1, .lambda2: self = .pair(.lambda1, .lambda2)
+        case .catalyst1, .catalyst2: self = .pair(.catalyst1, .catalyst2)
+        case .sinceClear, .sinceClearTime: self = .pair(.sinceClear, .sinceClearTime)
+        case .milDistance, .milTime: self = .pair(.milDistance, .milTime)
         default: self = metric.isCalculated ? .calculation(metric) : .gauge(metric)
         }
     }
@@ -27,11 +39,20 @@ enum DashboardWidget: RawRepresentable, Identifiable, Hashable, Codable {
 
     var metric: Metric {
         switch self {
-        case .gauge(let metric), .calculation(let metric): metric
+        case .gauge(let metric), .calculation(let metric), .counter(let metric),
+            .pair(let metric, _):
+            metric
         case .gear: .gear
         case .tires: .tirePressure
         }
     }
+
+    var metrics: [Metric] {
+        if case .pair(let first, let second) = self { return [first, second] }
+        return [metric]
+    }
+
+    static let catalog = Metric.allCases.filter { Self($0).metric == $0 }.map { Self($0) }
 
     var rawValue: String { metric.rawValue }
     var id: Self { self }
@@ -117,8 +138,11 @@ struct Preferences: Codable {
     static func load(from defaults: UserDefaults) -> Self {
         guard let data = defaults.data(forKey: "preferences"),
             var saved = try? JSONDecoder().decode(Self.self, from: data),
-            !saved.widgets.isEmpty, saved.widgets.count == Set(saved.widgets).count
+            !saved.widgets.isEmpty
         else { return Self() }
+        // Two formerly separate readings may now map to one tile. Retain its first position.
+        var seen = Set<DashboardWidget>()
+        saved.widgets = saved.widgets.filter { seen.insert($0).inserted }
         if saved.localPricing?.estimate?.isCurrent(at: .now) == false {
             saved.localPricing?.estimate = nil
         }

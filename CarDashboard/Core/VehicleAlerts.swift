@@ -85,14 +85,14 @@ enum VehicleAlert: String, CaseIterable, Codable, Identifiable {
         case .brake: .brake
         case .slip: .slip
         case .airbag: .airbag
-        case .fuel: .init(name: "Low fuel", symbol: "fuelpump.fill")
+        case .fuel: .fuel
         case .coolant: .init(name: "High coolant temperature", symbol: "thermometer.medium")
         case .pressure: .init(name: "Low tire pressure", symbol: "tirepressure")
         case .voltage: .init(name: "Charging voltage", symbol: "battery.25percent")
         case .transmission:
             .init(name: "High transmission temperature", symbol: "thermometer.transmission")
         case .oil: .init(name: "High oil temperature", symbol: "oilcan.fill")
-        case .serviceSoon: .init(name: "Oil change soon", symbol: "wrench.fill")
+        case .serviceSoon: .serviceSoon
         case .serviceDue: .init(name: "Oil change due", symbol: "wrench.fill")
         }
     }

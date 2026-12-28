@@ -7,9 +7,12 @@ struct TireDetails: View {
         let units = session.units
         Section {
             if let sample = session.displayedTires {
-                TireDiagram(sample: sample, units: units, color: session.preferences.color.tint)
-                    .frame(height: 220)
-                    .padding(.vertical, 8)
+                TireDiagram(
+                    sample: sample, units: units, color: session.preferences.color.tint,
+                    lowLimit: session.alerts.pressureKPa
+                )
+                .frame(height: 220)
+                .padding(.vertical, 8)
                 LabeledContent(session.tires == nil ? "Saved reading" : "Last reading") {
                     Text(sample.date, format: .dateTime.month().day().hour().minute())
                 }

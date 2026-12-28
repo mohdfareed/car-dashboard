@@ -80,7 +80,7 @@ struct Dashboard: View {
                             HStack(spacing: 12) {
                                 ForEach(widgets.prefix(largeCount)) { widget in
                                     DashboardTile(widget: widget, large: true) {
-                                        sheet = .detail(widget.metric)
+                                        sheet = .detail(widget.preferredMetric(in: session))
                                     }
                                     .frame(width: largeWidth, height: largeHeight)
                                 }
@@ -93,7 +93,7 @@ struct Dashboard: View {
                                 ) {
                                     ForEach(widgets.dropFirst(largeCount)) { widget in
                                         DashboardTile(widget: widget, large: false) {
-                                            sheet = .detail(widget.metric)
+                                            sheet = .detail(widget.preferredMetric(in: session))
                                         }
                                         .frame(height: cardHeight)
                                     }
@@ -169,12 +169,15 @@ struct Dashboard: View {
                 } label: {
                     ViewThatFits(in: .horizontal) {
                         HStack(spacing: 6) {
-                            ForEach(signs, id: \.name) { Image(systemName: $0.symbol) }
+                            ForEach(signs, id: \.name) { sign in
+                                Image(systemName: sign.symbol).foregroundStyle(
+                                    sign.level.color ?? .orange)
+                            }
                         }
                         .fixedSize()
                         Image(systemName: "exclamationmark.triangle.fill")
                     }
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(signs.warningLevel.color ?? .orange)
                     .font(.title3)
                     .frame(minWidth: 44, minHeight: 44)
                 }

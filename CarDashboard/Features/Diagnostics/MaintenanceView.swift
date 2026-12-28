@@ -25,7 +25,8 @@ struct MaintenanceView: View {
         Form {
             Section {
                 if let alarm = reminder.stage(at: .now) {
-                    Label(alarm.sign.name, systemImage: alarm.sign.symbol).foregroundStyle(.orange)
+                    Label(alarm.sign.name, systemImage: alarm.sign.symbol)
+                        .foregroundStyle(alarm.sign.level.color ?? .orange)
                 }
                 if let changed = reminder.changed {
                     LabeledContent(

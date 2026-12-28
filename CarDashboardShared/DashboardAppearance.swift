@@ -1,6 +1,16 @@
 import Foundation
 import SwiftUI
 
+extension ReadingLevel {
+    var color: Color? {
+        switch self {
+        case .normal: nil
+        case .caution: .orange
+        case .critical: .red
+        }
+    }
+}
+
 enum Appearance: String, CaseIterable, Codable {
     case system = "System"
     case light = "Light"

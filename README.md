@@ -18,6 +18,19 @@ level, tank capacity and price in **Settings → Fuel Price**. Dashboard
 engine speeds use thousands of RPM, including at idle (800 RPM is 0.8k).
 Diagnostics and VoiceOver give the full reading.
 
+**Trip** pairs distance with cost. **Trip fuel** pairs fuel used with average
+economy. Matching engine banks share one tile. Tap a paired tile to switch
+between its charts, or open either reading in Diagnostics. When two saved
+tiles combine, the first one keeps its place.
+
+Orange indicates an approaching limit and red highlights a reading that
+needs attention. Fuel and range follow the same fuel limit. The visual
+warning starts five percentage points or 5 °C before a configured limit.
+The [US Camry V6 tachometer](https://www.groovecar.com/stock/images/stills/2010/toyota/camry/le-v6-4dr-sedan-6a/2010-toyota-camry-le-v6-4dr-sedan-6a-062-large.jpg)
+shows its first red tick around 6,300 RPM. The Camry profile marks that
+zone and uses orange from 6,000 RPM. These display cues don't send
+notifications. Follow the instruments in your car.
+
 The large **Vehicle Overview** Home Screen widget shows your last readings
 and when they were recorded. It pairs estimated range with fuel level and
 trip distance with cost. Set a fuel price to estimate the cost of filling
@@ -291,8 +304,10 @@ See [OBDb’s request to get in touch before launch](https://github.com/OBDb/Toy
 - Fastlane 2.243.0 (optional, `brew install fastlane`)
 
 Open `CarDashboard.xcodeproj` and select the shared `CarDashboard` scheme.
-Open a Swift file in CarDashboard/Previews in Xcode’s canvas to preview
-screens, dashboard tiles or the Home Screen widget with sample data.
+Open [DashboardGallery.swift](CarDashboard/Previews/DashboardGallery.swift)
+in Xcode’s canvas to compare every tile at both sizes, warning and missing
+readings, and the Home Screen widget with fixed sample data. The other
+files in that folder preview individual components and screens.
 The widget target also has a WidgetKit timeline preview.
 
 To install locally, select your paired iPhone as the destination and use

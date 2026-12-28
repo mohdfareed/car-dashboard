@@ -39,6 +39,36 @@ struct SessionTests {
         #expect(session.supported.isEmpty)
     }
 
+    @Test func groupedTilesPreserveTheFirstPositionAndAllIndividualReadings() throws {
+        let suite = UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        var saved = Preferences()
+        saved.color = .mint
+        saved.widgets = [
+            .calculation(.tripCost), .gauge(.speed), .gauge(.oxygen2),
+            .calculation(.tripDistance), .gauge(.oxygen1),
+        ]
+        saved.save(to: defaults)
+        var migrated = Preferences.load(from: defaults)
+        #expect(migrated.color == .mint)
+        #expect(
+            migrated.widgets == [
+                .pair(.tripDistance, .tripCost), .gauge(.speed), .pair(.oxygen1, .oxygen2),
+            ])
+        migrated.toggle(.tripCost)
+        #expect(!migrated.widgets.contains(DashboardWidget(.tripDistance)))
+        migrated.toggle(.tripDistance)
+        #expect(migrated.widgets.last == DashboardWidget(.tripCost))
+        let metrics = DashboardWidget.catalog.flatMap(\.metrics)
+        #expect(Set(metrics) == Set(Metric.allCases))
+        #expect(metrics.count == Metric.allCases.count)
+        for tile in DashboardWidget.catalog {
+            #expect(DashboardWidget(rawValue: tile.rawValue) == tile)
+            for metric in tile.metrics { #expect(DashboardWidget(metric) == tile) }
+        }
+    }
+
     @Test func settingsRoundTrip() throws {
         let suite = UUID().uuidString
         let defaults = try #require(UserDefaults(suiteName: suite))

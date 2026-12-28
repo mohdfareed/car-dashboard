@@ -26,6 +26,7 @@ struct VehicleProfile {
     var ratedKmPerLiter: Double?
     var lowFuelPercent: Int?
     var highCoolantCelsius: Int?
+    var tachometerRedZone: Int?
     var chargingRange: ClosedRange<Double>?
     var oilReminderMiles: (soon: Int, due: Int)?
     var coldTirePressuresPSI: [Int] = []
@@ -46,6 +47,8 @@ struct VehicleProfile {
         lowFuelPercent: 15,
         // App advisory above the 2GR-FE's warmed-up range of 80–100 °C.
         highCoolantCelsius: 105,
+        // First red tick on the US 2010 V6 tachometer. This is a display marking.
+        tachometerRedZone: 6300,
         // Broad app advisories for sustained running voltage, not Toyota service limits.
         chargingRange: 12...15.5,
         // US owner's manual, p. 436. Only use an independently confirmed reset counter.

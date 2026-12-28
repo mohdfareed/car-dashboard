@@ -45,6 +45,10 @@ Check the source and project settings before assuming a design is implemented.
   real vehicle snapshot. Use `preferences.effectivePricePerLiter` for costs.
   Local fuel pricing is opt-in and foreground-only. Keep location out of
   feeds, logs, reports and widgets. Use sample price data in tests.
+- Map paired readings to a single `DashboardWidget` and keep both charts
+  available in Diagnostics. Compare both tile sizes and widget states in
+  `CarDashboard/Previews/DashboardGallery.swift`. Display bands use source
+  units and existing alarm limits. They don't schedule notifications.
 - Only reconnect to a saved CX in the background. Keep trip polling limited
   to trip inputs, enabled alerts and parked tire checks. Stop polling after
   engine shutdown. Automatic tire scans need fresh zero speed and Park.

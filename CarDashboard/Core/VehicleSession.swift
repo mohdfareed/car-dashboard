@@ -201,7 +201,7 @@ final class VehicleSession {
         }
     }
 
-    private func makeSnapshot(name: String, at date: Date) -> VehicleSnapshot? {
+    func makeSnapshot(name: String, at date: Date) -> VehicleSnapshot? {
         let distance = readings[.tripDistance]?.value
         let fuel = readings[.fuel]?.value
         let warnings = activeWarnings
@@ -210,6 +210,7 @@ final class VehicleSession {
         var snapshot = VehicleSnapshot(
             date: date, name: name, fuelPercent: fuel,
             distanceUnit: Metric.tripDistance.unit(units), warnings: warnings,
+            fuelLevel: readingLevel(.fuel),
             trip: .init(
                 rangeKilometers: readings[.estimatedRange]?.value, distanceKilometers: distance,
                 litersToFill: litersToFill, litersUsed: readings[.tripFuel]?.value))
@@ -563,13 +564,19 @@ final class VehicleSession {
         resetTrip()
     }
 
-    private func simulate() {
+    // Previews use the same setup with a fixed sample instead of running a timer.
+    func prepareSimulation() {
+        guard source == .simulation else { return }
         stop()
         state = .simulation
         identity = Drive.identity
         configure(Drive.metrics)
         additional = Drive.additional
         refreshDiagnostics()
+    }
+
+    private func simulate() {
+        prepareSimulation()
         #if DEBUG
             // Keep captures reproducible, including history, without pausing mid-transition.
             if ProcessInfo.processInfo.arguments.contains("-UITesting") {
@@ -904,7 +911,7 @@ final class VehicleSession {
                     usesAirFlow: usesAirFlow, alerts: alerts)
             } else {
                 next = schedule.next(
-                    widgets: preferences.widgets.map(\.metric), detail: focusedMetric)
+                    widgets: preferences.widgets.flatMap(\.metrics), detail: focusedMetric)
             }
             guard let parameter = next else { throw ConnectionIssue.ignition }
             let backgroundRead = inBackground

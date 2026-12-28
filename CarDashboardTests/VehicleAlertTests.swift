@@ -178,6 +178,44 @@ struct VehicleAlertTests {
         #expect(counter.stage(at: date) == .serviceDue)
     }
 
+    @Test func displayBandsUseVehicleLimitsAndNeverCreateNotifications() throws {
+        let suite = UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let session = VehicleSession(defaults: defaults, source: .simulation)
+        session.prepareSimulation()
+        session.sampleSimulation(seconds: 12, at: .now)
+        #expect(VehicleProfile.generic.tachometerRedZone == nil)
+        let rpm = session.limits(for: .rpm)
+        #expect(rpm.level(nil) == .normal)
+        #expect(rpm.level(5999) == .normal)
+        #expect(rpm.level(6000) == .caution)
+        #expect(rpm.level(6300) == .critical)
+        #expect(session.limits(for: .oil).level(115) == .normal)
+        session.preferences.units = .us
+        session.setLimits(AlarmLimits(fuel: 25, coolant: 110, oil: 115), for: .fuel)
+        #expect(session.limits(for: .coolant).level(105) == .caution)
+        #expect(session.limits(for: .oil).level(115) == .critical)
+        session.readings[.fuel]?.record(28)
+        session.readings[.estimatedRange]?.record(260)
+        session.readings[.fuelRemaining]?.record(19.6)
+        session.evaluateMeasurement(.fuel)
+        #expect(!session.activeAlarms.contains(.fuel))
+        #expect(session.readingLevel(.estimatedRange) == .caution)
+        #expect(session.makeSnapshot(name: "Test", at: .now)?.fuelAttention == .caution)
+        session.readings[.fuel]?.record(25)
+        session.evaluateMeasurement(.fuel)
+        session.readings[.fuel]?.record(26)
+        session.evaluateMeasurement(.fuel)
+        #expect(session.readingLevel(.fuelRemaining) == .critical)
+        #expect(session.readingLevel(.estimatedRange) == .critical)
+        #expect(session.readingLevel(.fillCost) == .normal)
+        session.readings[.voltage]?.record(11)
+        session.evaluateMeasurement(.voltage)
+        #expect(session.readingLevel(.voltage) == .normal)
+        #expect(session.alertMonitor.notified.isEmpty)
+    }
+
     @Test func simulationShowsMutedWarningsInBothSurfacesAndNeverPosts() throws {
         let suite = UUID().uuidString
         let defaults = try #require(UserDefaults(suiteName: suite))
@@ -198,6 +236,9 @@ struct VehicleAlertTests {
         session.simulateGeneratedAlarms(true)
         let expected: [VehicleAlert] = [.engine, .fuel, .pressure, .coolant, .serviceSoon]
         #expect(session.activeAlarms == expected)
+        #expect(session.readingLevel(.coolant) == .critical)
+        #expect(session.readingLevel(.tirePressure) == .critical)
+        #expect(session.activeWarnings.warningLevel == .critical)
         session.preferences.alerts.notifications = Set(VehicleAlert.allCases)
         session.sampleSimulation(seconds: 2, at: .now)
         #expect(session.activeAlarms == expected)
@@ -207,6 +248,7 @@ struct VehicleAlertTests {
             size: CGSize(width: 350, height: 670))
         session.suspend()
         #expect(VehicleSnapshot.forWidget(from: url)?.signs == expected.map(\.sign))
+        #expect(VehicleSnapshot.forWidget(from: url)?.fuelAttention == .critical)
         #expect(VehicleSnapshot.load(from: url) == nil)
     }
 }

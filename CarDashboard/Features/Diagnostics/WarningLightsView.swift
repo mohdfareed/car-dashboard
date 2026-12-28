@@ -33,7 +33,8 @@ struct WarningLightsView: View {
                                     .font(.subheadline).foregroundStyle(.secondary)
                                 }
                             } icon: {
-                                Image(systemName: alarm.sign.symbol).foregroundStyle(.orange)
+                                Image(systemName: alarm.sign.symbol)
+                                    .foregroundStyle(alarm.sign.level.color ?? .orange)
                             }
                         }
                     }
@@ -78,7 +79,8 @@ struct WarningLightsView: View {
                     let on = session.sensorState(alarm)
                     LabeledContent {
                         Text(on.map { $0 ? "On" : "Off" } ?? "Unavailable")
-                            .foregroundStyle(on == true ? Color.orange : .secondary)
+                            .foregroundStyle(
+                                on == true ? alarm.sign.level.color ?? .orange : .secondary)
                     } label: {
                         Label(alarm.sign.name, systemImage: alarm.sign.symbol)
                     }

@@ -5,10 +5,14 @@ struct WidgetEditor: View {
     @State private var confirmReset = false
 
     var body: some View {
+        let available = DashboardWidget.catalog.filter { widget in
+            !session.preferences.widgets.contains(widget)
+                && widget.metrics.contains(where: session.offers)
+        }
         List {
             Section {
                 ForEach(session.preferences.widgets) { widget in
-                    row(widget.metric, selected: true)
+                    row(widget, selected: true)
                 }
                 .onMove { offsets, destination in
                     session.preferences.widgets.move(fromOffsets: offsets, toOffset: destination)
@@ -20,22 +24,17 @@ struct WidgetEditor: View {
                     "Drag to rearrange tiles. The first tile is large. Wide windows show two large tiles."
                 )
             }
-            let calculated = Metric.calculated.filter {
-                session.supported.contains($0)
-                    && !session.preferences.widgets.contains(DashboardWidget($0))
-            }
+            let calculated = available.filter { $0.metric.isCalculated }
             if !calculated.isEmpty {
                 Section("Calculated") { ForEach(calculated) { row($0, selected: false) } }
             }
             ForEach(Category.allCases, id: \.self) { category in
-                let metrics = Metric.allCases.filter {
-                    !$0.isCalculated && $0.definition.category == category
-                        && session.offers($0)
-                        && !session.preferences.widgets.contains(DashboardWidget($0))
+                let tiles = available.filter {
+                    !$0.metric.isCalculated && $0.metric.definition.category == category
                 }
-                if !metrics.isEmpty {
+                if !tiles.isEmpty {
                     Section(category.title(for: session.vehicle)) {
-                        ForEach(metrics) { metric in row(metric, selected: false) }
+                        ForEach(tiles) { widget in row(widget, selected: false) }
                     }
                 }
             }
@@ -51,8 +50,10 @@ struct WidgetEditor: View {
         .navigationBarTitleDisplayMode(.inline)
     }
 
-    private func row(_ metric: Metric, selected: Bool) -> some View {
-        Button {
+    private func row(_ widget: DashboardWidget, selected: Bool) -> some View {
+        let metric = widget.metric
+        let supported = widget.metrics.contains(where: session.supported.contains)
+        return Button {
             withAnimation { session.preferences.toggle(metric) }
         } label: {
             HStack(spacing: 14) {
@@ -60,28 +61,33 @@ struct WidgetEditor: View {
                     .font(.title2)
                     .foregroundStyle(selected ? Color.red : .green)
                 VStack(alignment: .leading) {
-                    Text(metric.name)
+                    Text(widget.name)
                     if metric.isVehicleSpecific && !session.offers(metric) {
                         Text("Requires a compatible vehicle and adapter").font(.caption)
                             .foregroundStyle(
                                 .secondary)
                     } else if metric.isVehicleSpecific && session.state == .live
-                        && !session.supported.contains(metric)
+                        && !supported
                     {
                         Text("No reading yet").font(.caption).foregroundStyle(.secondary)
-                    } else if session.state == .live && !session.supported.contains(metric) {
+                    } else if session.state == .live && !supported {
                         Text("Unavailable on this vehicle").font(.caption).foregroundStyle(
                             .secondary)
+                    } else if case .pair(let first, let second) = widget {
+                        Text("\(widget.label(for: first)) · \(widget.label(for: second))")
+                            .font(.caption).foregroundStyle(.secondary)
                     }
                 }
                 Spacer()
-                Text(metric.unit(session.units)).foregroundStyle(.secondary)
+                if widget.metrics.count == 1 || widget.isBankPair {
+                    Text(metric.unit(session.units)).foregroundStyle(.secondary)
+                }
             }
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
         .disabled(selected && session.preferences.widgets.count == 1)
-        .accessibilityLabel("\(selected ? "Remove" : "Add") \(metric.name)")
+        .accessibilityLabel("\(selected ? "Remove" : "Add") \(widget.name)")
         .accessibilityIdentifier("toggle.\(metric.rawValue)")
     }
 }
