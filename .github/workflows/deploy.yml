@@ -1,10 +1,6 @@
 name: Continuous Deployment
 
 on:
-  workflow_run:
-    workflows: [Continuous Integration]
-    types: [completed]
-    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -13,13 +9,7 @@ permissions:
 
 jobs:
   gate:
-    if: >-
-      github.ref == 'refs/heads/main' &&
-      (github.event_name == 'workflow_dispatch' ||
-       (github.event.workflow_run.event == 'push' &&
-        github.event.workflow_run.head_repository.full_name == github.repository &&
-        github.event.workflow_run.head_sha == github.sha &&
-        github.event.workflow_run.conclusion == 'success'))
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - name: Require passing main verification for this commit

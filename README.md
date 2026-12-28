@@ -290,11 +290,11 @@ without waiting for tests. It doesn't skip the workflow.
 
 ### Continuous deployment
 
-[Continuous Deployment](.github/workflows/deploy.yml) runs after a successful
-**Continuous Integration** push run on `main`. Its **Internal TestFlight** job
-builds and uploads the app. To retry an upload, run **Continuous Deployment**
-manually on `main`. Both paths check the latest push verification for that
-commit. A PR result or a manually run verification doesn't qualify.
+[Continuous Deployment](.github/workflows/deploy.yml) runs only on request.
+After **Continuous Integration** passes on the latest push to `main`, open
+**Actions → Continuous Deployment → Run workflow** and select `main`.
+The **Internal TestFlight** job builds and uploads that commit. A PR result
+or a manually run verification doesn't qualify.
 
 1. Register the bundle ID and team in [App.xcconfig](App.xcconfig)
    with Apple and create the matching app record in App Store Connect.
