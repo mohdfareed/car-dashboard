@@ -95,6 +95,8 @@ Check the source and project settings before assuming a design is implemented.
 - Require passing checks on approved changes before TestFlight delivery.
   Never use the owner's bypass for agent changes. Verify that the current
   commit passed CI, including after a direct push or bypassed merge.
+  Follow the [direct push procedure](README.md#continuous-integration).
+  When main reuses a result, check the original run linked in its summary.
   Keep signing credentials out of Git and untrusted builds. Get approval
   before incurring costs or releasing publicly.
 - Distinguish a successful build, an App Store Connect upload and a verified

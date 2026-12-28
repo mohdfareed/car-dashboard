@@ -11,8 +11,34 @@ permissions:
   contents: read
 
 jobs:
+  reuse:
+    name: Check previous verification
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.run_attempt == '1'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      run: ${{ steps.lookup.outputs.run }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: lookup
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if run=$(bash Scripts/verified-run.sh); then
+            echo "run=$run" >> "$GITHUB_OUTPUT"
+            echo "Reused [iOS verification]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$run) for \`$GITHUB_SHA\`." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "No confirmed result for this commit. Running the full suite."
+          fi
+
   verify:
     name: iOS verification
+    needs: reuse
+    if: ${{ !cancelled() && (needs.reuse.result != 'success' || !needs.reuse.outputs.run) }}
     runs-on: xcode-27
     timeout-minutes: 45
     env:
@@ -28,28 +54,37 @@ jobs:
           brew install typos-cli
           fastlane check
 
-      - name: Select iPhone Duo
+      - name: Prepare iPhone Duo and test build
         shell: bash
         run: |
           # The 27.2 Duo rejects XCUIAutomation's hinge controls.
           version=27.3
           type=com.apple.CoreSimulator.SimDeviceType.iPhone-Duo
+
           duo_runtime() {
             xcrun simctl list runtimes available -j | jq -r --arg version "$version" --arg type "$type" '
               first(.runtimes[] | select(.version == $version and
                 any(.supportedDeviceTypes[]?; .identifier == $type)) | .identifier) // empty'
           }
           runtime=$(duo_runtime)
+
           if [[ -z "$runtime" ]]; then
-            xcodebuild -downloadPlatform iOS -buildVersion "$version"
+            # Compile against the installed SDK while Xcode fetches the runtime.
+            xcodebuild -downloadPlatform iOS -buildVersion "$version" &
+            download=$!
+            mkdir -p build
+            ./Scripts/build.sh 2>&1 | tee build/tests.compile.log
+            wait "$download"
             runtime=$(duo_runtime)
             [[ -n "$runtime" ]] || { echo "::error::No iOS $version runtime supports iPhone Duo"; exit 1; }
           fi
+
           udid=$(xcrun simctl list devices available -j | jq -r --arg runtime "$runtime" --arg type "$type" '
             first(.devices[$runtime][]? | select(.deviceTypeIdentifier == $type) | .udid) // empty')
           if [[ -z "$udid" ]]; then
             udid=$(xcrun simctl create 'CI Duo' "$type" "$runtime")
           fi
+
           echo "Selected iPhone Duo $udid (iOS $version)"
           echo "TEST_DESTINATION=platform=iOS Simulator,id=$udid" >> "$GITHUB_ENV"
 

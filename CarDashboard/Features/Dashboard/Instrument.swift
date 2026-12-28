@@ -155,21 +155,18 @@ private struct DialProgress: View, Animatable {
                     let span = scale.upperBound - scale.lowerBound
                     let warning = max(0, (high - limits.margin - scale.lowerBound) / span)
                     let boundary = max(0, (high - scale.lowerBound) / span)
-                    // One stroke keeps rounded caps at the ends only. Put the gradient
-                    // seam in the gap at the bottom of the dial.
-                    let seam = Angle.degrees(90)
-                    let split = (angle(boundary) - seam).degrees / 360
-                    let red = Color.red.opacity(0.72)
-                    let warningColor = warning < boundary ? Color.orange.opacity(0.55) : red
-                    let zones = Gradient(stops: [
-                        .init(color: warningColor, location: 0),
-                        .init(color: warningColor, location: split),
-                        .init(color: red, location: split),
-                        .init(color: red, location: 1),
-                    ])
-                    context.stroke(
-                        arc(from: warning, to: 1),
-                        with: .conicGradient(zones, center: center, angle: seam), style: track)
+                    context.drawLayer { zones in
+                        if warning < boundary {
+                            zones.stroke(
+                                arc(from: warning, to: boundary),
+                                with: .color(.orange.opacity(0.55)), style: track)
+                        }
+                        // Replace the overlap so the round red cap keeps an even opacity.
+                        zones.blendMode = .copy
+                        zones.stroke(
+                            arc(from: boundary, to: 1),
+                            with: .color(.red.opacity(0.72)), style: track)
+                    }
                 }
             }
             if hasValue {

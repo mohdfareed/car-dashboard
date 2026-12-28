@@ -357,12 +357,11 @@ requires a physical iPhone and CX.
 
 ### Continuous integration
 
-[Continuous Integration](.github/workflows/verify.yml) runs `fastlane check`
-and `fastlane test` on pull requests to `main` and pushes to `main` or
-`verify/direct`. CI uses Xcode 27.3
-and an iOS 27.3 iPhone Duo for folded and unfolded layout tests. It reuses
-the installed runtime or downloads it when missing. Test artifacts are kept
-for seven days.
+[Continuous Integration](.github/workflows/verify.yml) checks pull requests
+to `main` and pushes to `main` or `verify/direct`. It runs `fastlane check` and
+`fastlane test` with Xcode 27.3 and an iOS 27.3 iPhone Duo. When the
+runtime is missing, CI compiles the test targets during the download.
+Test artifacts are kept for seven days.
 
 The [main branch ruleset](.github/main.ruleset.json) requires the GitHub
 Actions check `iOS verification` with a bypass for the maintainer. GitHub
@@ -371,16 +370,20 @@ without waiting for tests. It doesn't skip the workflow.
 
 For an approved direct push, first push the finished commit to the temporary
 `verify/direct` branch. Once **iOS verification** passes there, fast-forward
-`main` to the same commit and remove the temporary branch. Only the subsequent
-`main` run qualifies for TestFlight.
+`main` to the same commit and remove the temporary branch. The `main` run
+links to the original tests when the exact commit already passed. A new
+merge commit, missing proof or a newer failure triggers the full suite.
+PRs and manual CI runs always run the tests. To force a fresh check on
+`main`, choose **Re-run all jobs** on the push run.
 
 ### Continuous deployment
 
 [Continuous Deployment](.github/workflows/deploy.yml) runs only on request.
 After **Continuous Integration** passes on the latest push to `main`, open
 **Actions → Continuous Deployment → Run workflow** and select `main`.
-The **Internal TestFlight** job builds and uploads that commit. A PR result
-or a manually run verification doesn't qualify.
+The **Internal TestFlight** job builds and uploads that commit. The gate
+checks the latest `main` push and the original successful **Build and test**
+step for that SHA. A PR result or a manual verification alone doesn't qualify.
 
 1. Register the bundle ID and team in [App.xcconfig](App.xcconfig)
    with Apple and create the matching app record in App Store Connect.
