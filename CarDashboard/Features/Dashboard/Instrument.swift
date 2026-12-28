@@ -82,7 +82,7 @@ struct Instrument: View {
                 DialProgress(
                     color: color, dark: scheme == .dark,
                     position: fraction ?? 0, hasValue: value != nil,
-                    limits: limits, scale: metric.definition.range, level: level
+                    limits: limits, scale: metric.definition.range
                 )
                 .animation(reduceMotion ? nil : .linear(duration: 0.22), value: fraction)
                 VStack(spacing: -size * 0.012) {
@@ -105,8 +105,7 @@ struct Instrument: View {
                         systemName: level == .normal
                             ? metric.symbol : "exclamationmark.triangle.fill"
                     )
-                    .foregroundStyle(
-                        level.color ?? (scheme == .dark ? color.highlight : color.tint))
+                    .foregroundStyle(scheme == .dark ? color.highlight : color.tint)
                 }
                 .font(.system(size: size * 0.051, weight: .semibold))
                 .lineLimit(1)
@@ -126,7 +125,6 @@ private struct DialProgress: View, Animatable {
     let hasValue: Bool
     let limits: ReadingLimits
     let scale: ClosedRange<Double>
-    let level: ReadingLevel
 
     var animatableData: Double {
         get { position }
@@ -137,43 +135,58 @@ private struct DialProgress: View, Animatable {
         Canvas { context, size in
             let diameter = size.width
             let center = CGPoint(x: diameter / 2, y: diameter * 0.49)
+            let radius = diameter * 0.465
             func angle(_ fraction: Double) -> Angle { .degrees(140 + 260 * fraction) }
             func arc(from start: Double = 0, to fraction: Double) -> Path {
                 Path { path in
                     path.addArc(
-                        center: center, radius: diameter * 0.465,
+                        center: center, radius: radius,
                         startAngle: angle(start), endAngle: angle(fraction), clockwise: false)
                 }
             }
-            let accent = level.color ?? color.highlight
-            let tint = level.color ?? color.tint
+            let accent = color.highlight
+            let tint = color.tint
             let track = StrokeStyle(lineWidth: diameter * 0.038, lineCap: .round)
             if hasValue {
                 context.stroke(arc(to: 1), with: .color(.secondary.opacity(0.16)), style: track)
                 // High bands sit behind progress. Low bands stay on the ticks so an
                 // empty tank can never look partly full.
                 if let high = limits.high, high < scale.upperBound {
-                    let boundary = max(
-                        0, (high - scale.lowerBound) / (scale.upperBound - scale.lowerBound))
-                    if position < boundary {
-                        let warning = max(
-                            position,
-                            boundary - limits.margin / (scale.upperBound - scale.lowerBound))
-                        if warning < boundary {
-                            context.stroke(
-                                arc(from: warning, to: boundary),
-                                with: .color(.orange.opacity(0.55)), style: track)
-                        }
-                    }
+                    let span = scale.upperBound - scale.lowerBound
+                    let warning = max(0, (high - limits.margin - scale.lowerBound) / span)
+                    let boundary = max(0, (high - scale.lowerBound) / span)
+                    // One stroke keeps rounded caps at the ends only. Put the gradient
+                    // seam in the gap at the bottom of the dial.
+                    let seam = Angle.degrees(90)
+                    let split = (angle(boundary) - seam).degrees / 360
+                    let red = Color.red.opacity(0.72)
+                    let warningColor = warning < boundary ? Color.orange.opacity(0.55) : red
+                    let zones = Gradient(stops: [
+                        .init(color: warningColor, location: 0),
+                        .init(color: warningColor, location: split),
+                        .init(color: red, location: split),
+                        .init(color: red, location: 1),
+                    ])
                     context.stroke(
-                        arc(from: boundary, to: 1), with: .color(.red.opacity(0.72)), style: track)
+                        arc(from: warning, to: 1),
+                        with: .conicGradient(zones, center: center, angle: seam), style: track)
                 }
             }
-            if hasValue && position > 0 {
+            if hasValue {
                 context.drawLayer { glow in
                     if dark {
                         glow.addFilter(
                             .shadow(color: accent.opacity(0.3), radius: diameter * 0.018))
+                    }
+                    // A zero-length arc has no cap. Keep its starting dot for a real zero.
+                    if position == 0 {
+                        let start = CGPoint(
+                            x: center.x + radius * cos(angle(0).radians),
+                            y: center.y + radius * sin(angle(0).radians))
+                        let dot = CGRect(origin: start, size: .zero).insetBy(
+                            dx: -track.lineWidth / 2, dy: -track.lineWidth / 2)
+                        glow.fill(Path(ellipseIn: dot), with: .color(accent))
+                        return
                     }
                     glow.stroke(
                         arc(to: position),

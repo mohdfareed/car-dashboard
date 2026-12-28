@@ -123,7 +123,6 @@ struct VehicleOverview: View {
             }
         }
         .gaugeStyle(.accessoryCircularCapacity)
-        .fuelTint(level)
         .foregroundStyle(.tint)
         // Scale the symbol and percentage together with the ring.
         .visualEffect { gauge, proxy in

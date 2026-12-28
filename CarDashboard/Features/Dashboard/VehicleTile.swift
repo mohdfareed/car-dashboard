@@ -33,7 +33,7 @@ struct GearDisplay: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        VStack(spacing: large ? 8 : 4) {
+        VStack(spacing: large ? 4 : 0) {
             if large {
                 Text(gear?.rawValue ?? "—")
                     .font(.system(size: 88, weight: .semibold, design: .rounded))
@@ -60,6 +60,7 @@ struct GearDisplay: View {
                 }
             }
             .environment(\.layoutDirection, .leftToRight)
+            .padding(.top, large ? 4 : 0)
         }
         .animation(reduceMotion ? nil : .smooth(duration: 0.2), value: gear)
         .accessibilityElement(children: .ignore)

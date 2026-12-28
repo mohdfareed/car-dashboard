@@ -5,6 +5,7 @@
   "groups": [
     {
       "blend-mode": "normal",
+      "specular": false,
       "layers": [
         {
           "image-name": "Dial.svg",
