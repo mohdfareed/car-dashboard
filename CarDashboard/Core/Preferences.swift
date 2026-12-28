@@ -143,9 +143,6 @@ struct Preferences: Codable {
         // Two formerly separate readings may now map to one tile. Retain its first position.
         var seen = Set<DashboardWidget>()
         saved.widgets = saved.widgets.filter { seen.insert($0).inserted }
-        if saved.localPricing?.estimate?.isCurrent(at: .now) == false {
-            saved.localPricing?.estimate = nil
-        }
         return saved
     }
 

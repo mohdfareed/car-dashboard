@@ -67,6 +67,8 @@ struct GasPriceTests {
         #expect(widget.tripCost == Metric.tripCost.format(2 * quote.pricePerLiter, session.units))
         session.preferences.localPricing = nil
         #expect(session.preferences.fuelPrice == 1)
+        #expect(session.fuelPriceStatus == "Manual")
+        #expect(Preferences.load(from: defaults).localPricing == nil)
         #expect(session.units.fuelCurrency == nil)
         #expect(VehicleSnapshot.load(from: url)?.tripCost == Metric.tripCost.format(2, .metric))
     }
@@ -77,7 +79,7 @@ struct GasPriceTests {
         defer { defaults.removePersistentDomain(forName: id) }
         let session = VehicleSession(defaults: defaults)
         let lookup = session.fuelPrices
-        let now = Date.now
+        let now = Date.now.addingTimeInterval(-15 * 86_400)
         let price = GasPrice(area: "Florida", date: now, dollarsPerGallon: 3.50)
         session.preferences.pricePerLiter = 1.5
         await lookup.update(for: session) { _ in
@@ -98,7 +100,10 @@ struct GasPriceTests {
         await lookup.update(for: session, at: now.addingTimeInterval(15 * 86_400)) { _ in
             throw URLError(.notConnectedToInternet)
         }
-        #expect(session.preferences.effectivePricePerLiter == nil)
+        #expect(session.preferences.effectivePricePerLiter == price.pricePerLiter)
+        let reopened = VehicleSession(defaults: defaults)
+        #expect(reopened.preferences.localPricing?.estimate == price)
+        #expect(reopened.fuelPriceStatus == "Outdated")
         await lookup.update(for: session) { _ in
             session.preferences.localPricing = nil
             return price
@@ -108,28 +113,37 @@ struct GasPriceTests {
         #expect(lookup.status == .idle)
     }
 
-    @Test func permissionLossRemovesTheLocalAverageWithoutErasingTheManualPrice() async throws {
+    @Test func oneTimePermissionKeepsTheLastAverageUntilAnExplicitRefresh() async throws {
         let id = UUID().uuidString
         let defaults = try #require(UserDefaults(suiteName: id))
         defer { defaults.removePersistentDomain(forName: id) }
+        let first = VehicleSession(defaults: defaults)
+        first.preferences.pricePerLiter = 1
+        first.preferences.localPricing = .init()
+        let original = GasPrice(area: "Colorado", date: .now, dollarsPerGallon: 3)
+        await first.fuelPrices.update(for: first) { _ in original }
+        #expect(first.fuelPriceStatus == "Current")
+
         let session = VehicleSession(defaults: defaults)
-        session.preferences.pricePerLiter = 1
-        session.preferences.localPricing = .init(
-            estimate: GasPrice(area: "Colorado", date: .now, dollarsPerGallon: 3))
+        #expect(session.fuelPriceStatus == "Saved")
         await session.fuelPrices.update(for: session) { allowPrompt in
             #expect(!allowPrompt)
             throw FuelPriceLookup.Status.permission
         }
-        #expect(session.preferences.effectivePricePerLiter == nil)
+        #expect(session.fuelPriceLabel == first.fuelPriceLabel)
+        #expect(session.fuelPriceStatus == "Saved")
+        #expect(session.preferences.effectivePricePerLiter == original.pricePerLiter)
+        #expect(Preferences.load(from: defaults).localPricing?.estimate == original)
         #expect(session.preferences.pricePerLiter == 1)
         #expect(session.fuelPrices.status == .permission)
+        let replacement = GasPrice(area: "Colorado", date: .now, dollarsPerGallon: 3.25)
         session.fuelPrices.requestUpdate()
         await session.fuelPrices.update(for: session) { allowPrompt in
             #expect(allowPrompt)
-            return GasPrice(area: "Colorado", date: .now, dollarsPerGallon: 3)
+            return replacement
         }
-        #expect(session.fuelPrices.status == .idle)
-        #expect(session.preferences.effectivePricePerLiter != nil)
+        #expect(session.fuelPriceStatus == "Current")
+        #expect(Preferences.load(from: defaults).localPricing?.estimate == replacement)
         #expect(
             Bundle.main.object(forInfoDictionaryKey: "NSLocationDefaultAccuracyReduced") as? Bool
                 == true)

@@ -6,7 +6,7 @@ import Observation
 @Observable
 final class FuelPriceLookup {
     enum Status: Error {
-        case idle, updating, permission, unsupported, unavailable
+        case idle, updating, updated, permission, unsupported, unavailable
     }
 
     private(set) var status = Status.idle
@@ -24,12 +24,10 @@ final class FuelPriceLookup {
     ) async {
         guard let local = session.preferences.localPricing else { return }
         let explicit = requestedAt > lastCheck
-        if let price = local.estimate {
-            if !price.isCurrent(at: now) {
-                session.preferences.localPricing?.estimate = nil
-            } else if !explicit && status == .idle && now.timeIntervalSince(lastCheck) < 6 * 3600 {
-                return
-            }
+        if !explicit, status == .updated, local.estimate?.isCurrent(at: now) == true,
+            now.timeIntervalSince(lastCheck) < 6 * 3600
+        {
+            return
         }
         status = .updating
         defer {
@@ -39,13 +37,11 @@ final class FuelPriceLookup {
             let price = try await lookup(explicit)
             guard !Task.isCancelled, session.preferences.localPricing != nil else { return }
             session.preferences.localPricing?.estimate = price
-            status = .idle
+            status = .updated
         } catch {
             guard !Task.isCancelled, session.preferences.localPricing != nil else { return }
+            // A one-time location grant can expire between launches. Keep the last good price.
             status = error as? Status ?? .unavailable
-            if status == .unsupported || status == .permission {
-                session.preferences.localPricing?.estimate = nil
-            }
         }
         lastCheck = now
     }

@@ -1,9 +1,19 @@
 import SwiftUI
 
 extension VehicleSession {
+    var fuelPriceStatus: String? {
+        guard let local = preferences.localPricing else {
+            return preferences.pricePerLiter == nil ? nil : "Manual"
+        }
+        guard let price = local.estimate else { return nil }
+        guard price.isCurrent(at: .now) else { return "Outdated" }
+        return fuelPrices.status == .updated ? "Current" : "Saved"
+    }
+
     var fuelPriceLabel: String {
         guard let price = preferences.effectivePricePerLiter else {
-            return preferences.localPricing == nil ? "Not set" : "Automatic"
+            guard preferences.localPricing != nil else { return "Not set" }
+            return fuelPrices.status == .updating ? "Updating…" : "Unavailable"
         }
         let amount = (price * units.litersPerFuelUnit).formatted(
             .currency(code: units.fuelCurrency ?? Locale.current.currency?.identifier ?? "USD")
@@ -74,19 +84,27 @@ struct FuelPriceView: View {
                 LabeledContent("Week of") { Text(price.date, style: .date) }
             }
             switch session.fuelPrices.status {
-            case .idle: EmptyView()
+            case .idle, .updated: EmptyView()
             case .updating:
                 HStack {
                     ProgressView()
                     Text("Updating price…")
                 }
             case .permission:
-                Text("Allow location access while using the app, or enter a custom price.")
+                Text(
+                    price == nil
+                        ? "Allow location access while using the app, or enter a custom price."
+                        : "Using the saved average. Allow location access to update it."
+                )
                 Button("Open Settings") {
                     if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
                 }
             case .unsupported:
-                Text("No local average is available here. Use a custom price instead.")
+                if let price {
+                    Text("No local average here. Using the saved price for \(price.area).")
+                } else {
+                    Text("No local average is available here. Use a custom price instead.")
+                }
             case .unavailable:
                 Text(
                     price == nil

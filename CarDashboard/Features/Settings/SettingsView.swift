@@ -43,7 +43,12 @@ struct SettingsView: View {
                         FuelPriceView()
                     } label: {
                         LabeledContent {
-                            Text(session.fuelPriceLabel)
+                            VStack(alignment: .trailing, spacing: 2) {
+                                Text(session.fuelPriceLabel)
+                                if let status = session.fuelPriceStatus {
+                                    Text(status).font(.caption).foregroundStyle(.secondary)
+                                }
+                            }
                         } label: {
                             Label("Fuel Price", systemImage: "fuelpump")
                         }

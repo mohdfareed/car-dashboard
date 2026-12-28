@@ -226,8 +226,11 @@ These are estimates in US dollars. Use a custom price for a specific station,
 another fuel grade or areas outside the US.
 
 The app checks at launch and when returning after six hours. Choose **Update
-Now** after traveling. During a connection problem, a saved average can be
-used for up to two weeks from its survey date.
+Now** after traveling or to grant location access again. Settings shows
+**Current** after a successful lookup, **Saved** when using the last average
+and **Outdated** once the survey is two weeks old. Estimates keep using that
+price until a refresh succeeds or you turn off **Use Local Average**.
+Custom prices appear as **Manual**.
 
 ### Trips and range
 
