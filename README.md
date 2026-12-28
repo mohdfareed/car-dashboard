@@ -290,11 +290,11 @@ without waiting for tests. It doesn't skip the workflow.
 
 ### Continuous deployment
 
-[Continuous Deployment](.github/workflows/deploy.yml) runs after a successful
-**Continuous Integration** push run on `main`. Its **Internal TestFlight** job
-builds and uploads the app. To retry an upload, run **Continuous Deployment**
-manually on `main`. Both paths check the latest push verification for that
-commit. A PR result or a manually run verification doesn't qualify.
+[Continuous Deployment](.github/workflows/deploy.yml) runs only on request.
+After **Continuous Integration** passes on the latest push to `main`, open
+**Actions → Continuous Deployment → Run workflow** and select `main`.
+The **Internal TestFlight** job builds and uploads that commit. A PR result
+or a manually run verification doesn't qualify.
 
 1. Register the bundle ID and team in [App.xcconfig](App.xcconfig)
    with Apple and create the matching app record in App Store Connect.
@@ -320,17 +320,17 @@ App Store Connect before confirming installation in TestFlight.
 
 ### App icon
 
-The [Figma component](https://www.figma.com/design/5LJHGNLUzMT69D01qUabWU/Car-Dashboard?node-id=2-2)
+The [Figma component](https://www.figma.com/design/5LJHGNLUzMT69D01qUabWU/Car-Dashboard?node-id=15-43)
 is the source of truth for artwork and colors. Builds use the exported files
 in Git. Figma changes sync manually.
 
-1. Edit the main component in Figma. Select the **Dial** and **Needle**
-   frames and export both as SVG using their existing export settings.
-   Each transparent 1024 × 1024 frame preserves the layer’s position.
+1. Edit **Car Dashboard — D** in Figma. Hide **Background** and **Needle**,
+   select the whole component and export it as `Dial.svg`. Show **Needle**,
+   hide **Dial** and export the same component as `Needle.svg`. Restore all
+   three layers. Both transparent exports must retain the 1024 × 1024 canvas.
 2. Replace `Dial.svg` and `Needle.svg` in [AppIcon.icon/Assets](CarDashboard/Resources/AppIcon.icon/Assets)
    with the unchanged exports. In Finder, use **Show Package Contents** on
    [AppIcon.icon](CarDashboard/Resources/AppIcon.icon).
-   - Also copy the files to their respective asset under [Assets.xcassets](CarDashboard/Resources/Assets.xcassets).
 3. The background is outside both exports. If it changed, match the Figma
    fill in Icon Composer. Check the material effects and appearance variants.
 4. The About page uses the same vector layers through relative symlinks in the asset
