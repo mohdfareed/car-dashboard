@@ -14,8 +14,9 @@ Leaving the app ends simulation and returns to adapter mode.
 
 **Dashboard tiles** show readings inside the app. Use **Edit Dashboard**
 to choose and arrange them. **Calculated → Cost to fill** uses the fuel
-level and the vehicle’s tank capacity. Set **Fuel Price** in Settings to
-see the estimate.
+level, tank capacity and price in **Settings → Fuel Price**. Dashboard
+engine speeds use thousands of RPM, including at idle (800 RPM is 0.8k).
+Diagnostics and VoiceOver give the full reading.
 
 The large **Vehicle Overview** Home Screen widget shows your last readings
 and when they were recorded. It pairs estimated range with fuel level and
@@ -198,6 +199,23 @@ tires. Assignments and the last successful tire sample are saved locally
 for a matching VIN. Find the dated reading under **Settings → Vehicle →
 Vehicle Information → Saved Tire Pressure**, even while disconnected.
 
+### Fuel price
+
+In **Settings → Fuel Price**, enter a custom price per liter or US gallon,
+or turn on **Use Local Average**. Switching it off restores your custom
+price. Both the app and widget use the selected price for trip and fill costs.
+
+Automatic pricing uses approximate location in the foreground. Apple Maps
+identifies the area and the app selects the most specific available
+[EIA weekly regular gasoline average](https://www.eia.gov/petroleum/gasdiesel/)
+for a U.S. city, state or [region](https://www.eia.gov/petroleum/weekly/includes/padds.php).
+These are estimates in US dollars. Use a custom price for a specific station,
+another fuel grade or areas outside the US.
+
+The app checks at launch and when returning after six hours. Choose **Update
+Now** after traveling. During a connection problem, a saved average can be
+used for up to two weeks from its survey date.
+
 ### Trips and range
 
 Choose **Edit Dashboard → Calculated** to add supported measurements.
@@ -205,8 +223,7 @@ A trip covers the current connection. Tap a trip reading to reset it.
 Distance needs speed. Fuel used needs fuel rate. The Camry profile can
 estimate fuel use from mass airflow if the car omits fuel rate. This
 assumes gasoline at a 14.7 air–fuel ratio and 745 g/L. Fuel blends, cold
-starts and coasting affect accuracy. Enter a price per liter or US gallon
-in **Settings** for trip cost.
+starts and coasting affect accuracy.
 
 The [US Camry manual](https://cdn.dealereprocess.org/cdn/servicemanuals/toyota/2010-camry.pdf#page=506)
 lists a 70 L tank. Fuel remaining needs a tank capacity and a reported

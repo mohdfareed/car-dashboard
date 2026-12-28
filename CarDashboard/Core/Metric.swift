@@ -135,7 +135,8 @@ enum Metric: String, CaseIterable, Identifiable, Codable {
     var symbol: String { definition.symbol }
 
     func unit(_ units: DisplayUnits) -> String {
-        switch definition.unit {
+        if usesFuelPrice, units.fuelCurrency == "USD" { return "$" }
+        return switch definition.unit {
         case "km/h" where units.distance == .miles: "mph"
         case "km" where units.distance == .miles: "mi"
         case "°C" where units.temperature == .fahrenheit: "°F"
@@ -168,7 +169,7 @@ enum Metric: String, CaseIterable, Identifiable, Codable {
         guard let value else { return "—" }
         if usesFuelPrice {
             return value.formatted(
-                .currency(code: Locale.current.currency?.identifier ?? "USD")
+                .currency(code: units.fuelCurrency ?? Locale.current.currency?.identifier ?? "USD")
                     .precision(.fractionLength(definition.decimals)))
         }
         let places = definition.unit == "kPa" && units.usesPSI ? 1 : definition.decimals

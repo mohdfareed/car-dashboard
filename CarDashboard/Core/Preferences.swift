@@ -43,7 +43,19 @@ struct Preferences: Codable {
     ]
 
     var vehicle: Vehicle?
+    // Keep the existing custom price even while using a local average.
     var pricePerLiter: Double?
+    var localPricing: LocalPricing?
+
+    struct LocalPricing: Codable {
+        var estimate: GasPrice?
+    }
+
+    var effectivePricePerLiter: Double? {
+        if let localPricing { return localPricing.estimate?.pricePerLiter }
+        return pricePerLiter
+    }
+
     var fuelPrice: Double? {
         get { pricePerLiter.map { $0 * displayUnits().litersPerFuelUnit } }
         set {
@@ -89,6 +101,7 @@ struct Preferences: Codable {
         }
         if let temperatureOverride { resolved.temperature = temperatureOverride }
         if let distanceOverride { resolved.distance = distanceOverride }
+        if localPricing != nil { resolved.fuelCurrency = "USD" }
         return resolved
     }
 
@@ -103,9 +116,12 @@ struct Preferences: Codable {
 
     static func load(from defaults: UserDefaults) -> Self {
         guard let data = defaults.data(forKey: "preferences"),
-            let saved = try? JSONDecoder().decode(Self.self, from: data),
+            var saved = try? JSONDecoder().decode(Self.self, from: data),
             !saved.widgets.isEmpty, saved.widgets.count == Set(saved.widgets).count
         else { return Self() }
+        if saved.localPricing?.estimate?.isCurrent(at: .now) == false {
+            saved.localPricing?.estimate = nil
+        }
         return saved
     }
 

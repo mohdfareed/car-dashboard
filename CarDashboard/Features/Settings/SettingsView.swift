@@ -39,24 +39,16 @@ struct SettingsView: View {
                     } label: {
                         Label("Edit Dashboard", systemImage: "square.grid.2x2")
                     }
-                    LabeledContent {
-                        HStack(spacing: 5) {
-                            TextField(
-                                "Not set", value: $session.preferences.fuelPrice,
-                                format: .number.precision(.fractionLength(0...3))
-                            )
-                            .keyboardType(.decimalPad)
-                            .multilineTextAlignment(.trailing)
-                            .accessibilityLabel("Fuel price")
-                            Text(
-                                "\(Metric.tripCost.unit(session.units))/\(Metric.tripFuel.unit(session.units))"
-                            )
-                            .foregroundStyle(.secondary)
-                            .fixedSize()
-                        }
+                    NavigationLink {
+                        FuelPriceView()
                     } label: {
-                        Label("Fuel Price", systemImage: "fuelpump")
+                        LabeledContent {
+                            Text(session.fuelPriceLabel)
+                        } label: {
+                            Label("Fuel Price", systemImage: "fuelpump")
+                        }
                     }
+                    .accessibilityIdentifier("fuelPrice")
                     Toggle(isOn: $session.preferences.keepAwake) {
                         Label("Keep Screen On", systemImage: "sun.max")
                     }

@@ -22,6 +22,11 @@
         TilePair(metric: .speed)
     }
 
+    #Preview("Engine speed at idle", traits: .sizeThatFitsLayout) {
+        Instrument(metric: .rpm, value: 800, units: .us, color: .blue)
+            .frame(width: 290, height: 290 * Instrument.heightRatio)
+    }
+
     #Preview("Estimated range", traits: .sizeThatFitsLayout) {
         TilePair(metric: .estimatedRange).preferredColorScheme(.dark)
     }

@@ -14,6 +14,7 @@ final class VehicleSession {
     let recorder: SessionRecorder
     let history: VehicleHistory
     let adapter: AdapterConnection
+    let fuelPrices = FuelPriceLookup()
     private(set) var identity = VehicleIdentity()
     private(set) var savedVehicle: SavedVehicle?
     private var connectedProfile: Vehicle?
@@ -152,7 +153,7 @@ final class VehicleSession {
     }
 
     private func updateCosts(at now: Date) {
-        let price = preferences.pricePerLiter
+        let price = preferences.effectivePricePerLiter
         readings[.fillCost]?.record(Trip.cost(liters: litersToFill, pricePerLiter: price), at: now)
         readings[.tripCost]?.record(
             Trip.cost(liters: readings[.tripFuel]?.value, pricePerLiter: price), at: now)
@@ -212,7 +213,7 @@ final class VehicleSession {
             trip: .init(
                 rangeKilometers: readings[.estimatedRange]?.value, distanceKilometers: distance,
                 litersToFill: litersToFill, litersUsed: readings[.tripFuel]?.value))
-        snapshot.apply(units, price: preferences.pricePerLiter)
+        snapshot.apply(units, price: preferences.effectivePricePerLiter)
         return snapshot
     }
 
@@ -236,7 +237,8 @@ final class VehicleSession {
             {
                 widget?.updateAppearance(preferences)
             }
-            refreshUnits(priceChanged: preferences.pricePerLiter != oldValue.pricePerLiter)
+            refreshUnits(
+                priceChanged: preferences.effectivePricePerLiter != oldValue.effectivePricePerLiter)
         }
     }
 
@@ -248,7 +250,7 @@ final class VehicleSession {
             for metric in supported where metric.usesFuelPrice { readings[metric] = Reading() }
             updateCosts(at: .now)
         }
-        widget?.updateSummary(units: units, price: preferences.pricePerLiter)
+        widget?.updateSummary(units: units, price: preferences.effectivePricePerLiter)
     }
 
     private(set) var source: Source
@@ -341,7 +343,7 @@ final class VehicleSession {
         units = saved.displayUnits()
         self.source = source
         transport.onEvent = { [weak self] event in self?.handle(event) }
-        widget?.updateSummary(units: units, price: preferences.pricePerLiter)
+        widget?.updateSummary(units: units, price: preferences.effectivePricePerLiter)
         widget?.updateAppearance(preferences)
     }
 

@@ -3,4 +3,5 @@ ignore-hidden = false
 extend-exclude = [".git", "*.xcodeproj", "*.icon"]
 
 [default.extend-words]
+ND = "ND" # North Dakota
 UDID = "UDID"

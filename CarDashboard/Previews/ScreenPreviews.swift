@@ -63,6 +63,10 @@
         PreviewDrive { SettingsView() }
     }
 
+    #Preview("Fuel price") {
+        PreviewDrive { NavigationStack { FuelPriceView() } }
+    }
+
     #Preview("Alarm settings") {
         PreviewDrive { NavigationStack { AlertsView() } }
     }

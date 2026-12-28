@@ -139,8 +139,8 @@ private struct NumericTile: View {
 
     private var placeholder: String {
         if !session.supported.contains(metric) { return "Unavailable" }
-        if metric.usesFuelPrice && session.preferences.pricePerLiter == nil {
-            return "Set a fuel price"
+        if metric.usesFuelPrice && session.preferences.effectivePricePerLiter == nil {
+            return session.preferences.localPricing == nil ? "Set a fuel price" : "No local price"
         }
         return metric == .estimatedRange ? "Estimating…" : "Waiting for data…"
     }

@@ -25,10 +25,20 @@ struct ContentView: View {
             if url == VehicleSnapshot.diagnosticsURL { tab = .diagnostics }
         }
         .preferredColorScheme(session.preferences.appearance.scheme)
+        .task(id: fuelPriceRequest) {
+            if fuelPriceRequest != nil {
+                await session.fuelPrices.update(for: session)
+            }
+        }
         .onChange(of: locale) { session.refreshUnits(for: locale) }
         .onChange(of: keepsDisplayOn, initial: true) {
             UIApplication.shared.isIdleTimerDisabled = keepsDisplayOn
         }
+    }
+
+    private var fuelPriceRequest: Date? {
+        guard phase == .active, session.preferences.localPricing != nil else { return nil }
+        return session.fuelPrices.requestedAt
     }
 
     private var keepsDisplayOn: Bool {

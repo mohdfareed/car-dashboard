@@ -18,6 +18,10 @@
     <key>NSBluetoothAlwaysUsageDescription</key>
     <string
     >Connect to your diagnostics device for live gauges and diagnostics, and calibrating in the background using trips data.</string>
+    <key>NSLocationWhenInUseUsageDescription</key>
+    <string>Use your approximate location to find the local gasoline price for trip and fill-up estimates.</string>
+    <key>NSLocationDefaultAccuracyReduced</key>
+    <true />
     <key>UIBackgroundModes</key>
     <array>
         <string>bluetooth-central</string>

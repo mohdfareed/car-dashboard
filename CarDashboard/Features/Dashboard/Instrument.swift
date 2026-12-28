@@ -2,10 +2,7 @@ import SwiftUI
 
 extension Metric {
     func dashboardValue(_ value: Double?, _ units: DisplayUnits) -> String {
-        guard self == .rpm, let value, value.rounded() >= 1_000 else {
-            return format(value, units)
-        }
-        // Match the tachometer ticks while keeping small changes at idle visible.
+        guard self == .rpm, let value else { return format(value, units) }
         return (value / 1_000).formatted(.number.precision(.fractionLength(1))) + "k"
     }
 
@@ -72,7 +69,6 @@ struct Instrument: View {
                     AnimatedValue(metric.dashboardValue(value, units), value: value)
                         .font(.system(size: size * 0.267, weight: .semibold, design: .rounded))
                         .monospacedDigit()
-                        .tracking(-size * 0.012)
                         .lineLimit(1)
                         .minimumScaleFactor(0.35)
                         .frame(width: size * 0.56)

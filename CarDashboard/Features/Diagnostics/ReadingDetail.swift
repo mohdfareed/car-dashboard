@@ -50,8 +50,8 @@ struct ReadingDetail: View {
                                 session.state == .live && !session.supported.contains(metric)
                                     ? "This reading isn’t supported by the connected engine computer."
                                     : metric.usesFuelPrice
-                                        && session.preferences.pricePerLiter == nil
-                                        ? "Enter a fuel price in Settings."
+                                        && session.preferences.effectivePricePerLiter == nil
+                                        ? "Check Fuel Price in Settings."
                                         : metric.usesFuelLevel
                                             ? "Waiting for the fuel level."
                                             : metric == .economy

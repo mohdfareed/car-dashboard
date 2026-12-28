@@ -15,6 +15,7 @@ struct DisplayUnits: Codable, Equatable {
     let system: Locale.MeasurementSystem
     var temperature: TemperatureUnit
     var distance: DistanceUnit
+    var fuelCurrency: String?
 
     static let metric = Self(system: .metric, temperature: .celsius, distance: .kilometers)
     static let us = Self(system: .us, temperature: .fahrenheit, distance: .miles)

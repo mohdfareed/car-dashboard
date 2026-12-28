@@ -42,7 +42,9 @@ Check the source and project settings before assuming a design is implemented.
 - Call in-app readings dashboard tiles and WidgetKit views Home Screen
   widgets. Both targets compile `CarDashboardShared/`. `Core/WidgetStore.swift`
   saves a temporary, labeled simulation preview separately from the last
-  real vehicle snapshot.
+  real vehicle snapshot. Use `preferences.effectivePricePerLiter` for costs.
+  Local fuel pricing is opt-in and foreground-only. Keep location out of
+  feeds, logs, reports and widgets. Use sample price data in tests.
 - Only reconnect to a saved CX in the background. Keep trip polling limited
   to trip inputs, enabled alerts and parked tire checks. Stop polling after
   engine shutdown. Automatic tire scans need fresh zero speed and Park.

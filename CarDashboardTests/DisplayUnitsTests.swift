@@ -8,7 +8,9 @@ struct DisplayUnitsTests {
     @Test func tachometerUsesThousandsWithoutRoundingDiagnosticReadings() {
         let rpm = Metric.rpm
         #expect(rpm.dashboardValue(nil, .us) == "—")
-        #expect(rpm.dashboardValue(725, .us) == rpm.format(725, .us))
+        #expect(rpm.dashboardValue(800, .us) == 0.8.formatted() + "k")
+        #expect(rpm.dashboardValue(725, .metric) == 0.7.formatted() + "k")
+        #expect(rpm.format(800, .us, includingUnit: true) == "800 rpm")
         #expect(
             rpm.dashboardValue(1_000, .us) == 1.0.formatted(.number.precision(.fractionLength(1)))
                 + "k")

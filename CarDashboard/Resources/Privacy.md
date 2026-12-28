@@ -1,4 +1,8 @@
-Car Dashboard connects by Bluetooth to the diagnostic adapter you select. It reads measurements, fault codes, available freeze frames and vehicle identification information. It does not record location.
+Car Dashboard connects by Bluetooth to the diagnostic adapter you select. It reads measurements, fault codes, available freeze frames and vehicle identification information.
+
+Fuel Price uses your custom price unless you turn on Use Local Average. With your permission, the app requests an approximate location in the foreground and uses Apple Maps to identify the area. It downloads the same public gasoline price list from the U.S. Energy Information Administration for everyone. The agency receives a web request, including your IP address, without coordinates or vehicle details.
+
+Only the latest average, its published area and survey date are saved on your device. The app does not store coordinates, track your route or share the area with the widget or connection reports. Turn off Use Local Average to remove the saved average and return to your custom price.
 
 Connect in Background is on by default for your saved adapter. The app can reconnect, identify the vehicle and collect trip readings while you use other apps or lock your phone. Turn it off in Settings → Vehicle to disconnect when you leave the app.
 
