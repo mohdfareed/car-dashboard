@@ -31,14 +31,22 @@ Check the source and project settings before assuming a design is implemented.
   Both simulation and OBD-II feed `Core/VehicleSession.swift`. Use
   `Sources/OBD/OBD.swift` for read-only requests and test with synthetic
   frames. Never substitute simulated values for missing live data.
-- Match vehicles locally by validated VIN. Save per-car totals and wheel
-  positions in SwiftData. Keep full VINs in memory and out of widgets,
-  reports and logs. Simulation must never access real driving history.
-- Define vehicle specs, VIN matches and optional reads in `Core/VehicleProfile.swift`.
-  Keep Toyota commands in the Camry reader. `VehiclePolling` requires a matching
-  engine. Views use `session.offers` for eligibility and `session.supported` for
-  detected readings. Keep the OBDb attribution in About and the README.
+- Match vehicles locally by validated VIN. SwiftData stores per-car settings,
+  totals, wheel positions and the last readings. Only restore snapshots offline.
+  Keep full VINs in memory and out of widgets, reports and logs. Simulation
+  uses its own profile and must never update real history or vehicle settings.
+- Define specs and VIN matches in `Core/VehicleProfile.swift`. Declare source
+  capabilities with `VehicleCapabilities`. Keep optional OBD reads in
+  `Sources/OBD/VehicleRequests.swift` and Toyota commands in the Camry reader.
+  `VehiclePolling` requires a matching engine. Views use `session.offers` for
+  eligibility and `session.supported` for detected readings. Keep the OBDb
+  attribution in About and the README.
   Never infer wheel positions from sensor numbers.
+- Restore the CX diagnostic filter explicitly after targeted module reads.
+  A bare `ATCRA` can flood the next reply. Use the Camry cluster for
+  `.fuel` only when standard fuel level is not advertised. Never substitute
+  a missing or invalid response with zero.
+  The experimental oil temperature check is for parked Vehicle Check only.
 - Call in-app readings dashboard tiles and WidgetKit views Home Screen
   widgets. Both targets compile `CarDashboardShared/`. `Core/WidgetStore.swift`
   saves a temporary, labeled simulation preview separately from the last
@@ -53,19 +61,24 @@ Check the source and project settings before assuming a design is implemented.
   to trip inputs, enabled alerts and parked tire checks. Stop polling after
   engine shutdown. Automatic tire scans need fresh zero speed and Park.
   Reconnecting can wake the adapter.
-- Sensor alarms reflect reported lamps. Generated alarms use measured values
-  and profile limits. Keep Dashboard and widget signs independent of local
-  notification preferences. An oil reminder reset needs confirmation and
-  affects only the app’s calendar for the current saved vehicle.
+- Sensor alarms use the reported indicators in `WarningLights` or engine
+  readiness. Omit unknown keys. Keep parked switch probes in Vehicle Check
+  and out of live alerts. Generated alarms use measured values and profile
+  limits. Keep Dashboard and widget signs independent of local notification
+  preferences. An oil reminder reset needs confirmation and affects only
+  the app’s calendar for the current saved vehicle.
 - Keep diagnostics read-only unless explicitly asked to change vehicle state.
   Use synthetic or anonymized test data. Keep raw captures, vehicle identifiers
   and location history out of Git.
 - For connection tests, keep identity replies out of the recorder before
-  writing to disk. Vehicle Discovery uses the same serialized reader. Gate
+  writing to disk. Vehicle Check uses the same serialized reader. Gate
   comparisons on fresh zero speed and Park. Keep monitored frames and mileage
   out of exports. Link follow-ups with the test ID, never a VIN.
   Replay private exports from `build/captures/` with
   `./Scripts/replay.sh`. Use synthetic fixtures for tests and attachments.
+- `./Scripts/phone.sh` builds for a physical iPhone. Only `--run` installs
+  and launches the app. Keep the Debug USB trace on the same filtered
+  event path as recordings, without rotating the owner's saved tests.
 
 ## Design
 
@@ -82,6 +95,13 @@ Check the source and project settings before assuming a design is implemented.
 
 ## Verification and delivery
 
+- Add a test for a specific failure a driver could encounter. Prefer small
+  examples with known results for calculations, decoding, reconnects,
+  saved data, privacy and alerts. Avoid copying formulas, settings or UI
+  wording into tests. Use `TestStorage` for isolated preferences and files.
+- Keep the Duo UI test to launch, both layouts and a short interaction.
+  Review visual changes in SwiftUI previews. Verify one-off build settings
+  in the built app when they change.
 - Run `./Scripts/check.sh` before tests. Use `--fix` only for intentional
   formatting and spelling edits, then review the diff.
 - Run `./Scripts/test.sh` for Swift Testing and XCUIAutomation on iPhone Duo.

@@ -76,7 +76,7 @@ struct MaintenanceView: View {
                             value: OilReminder.distance(miles, in: session.units))
                         Button("Confirm Counter") { confirmation = .counter(saved) }
                     } else {
-                        Text("Check the counter in Vehicle Discovery while parked.")
+                        Text("Run Vehicle Check in Settings while parked.")
                             .foregroundStyle(.secondary)
                     }
                 } header: {

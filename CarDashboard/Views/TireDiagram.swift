@@ -37,7 +37,11 @@ struct TireDiagram: View {
                     )
                     .font(.headline).foregroundStyle(.red)
                 } else {
-                    Text("\(sample.sensors.count) sensors").font(.headline)
+                    Text(
+                        sample.pressures.count == 1
+                            ? "1 sensor" : "\(sample.pressures.count) sensors"
+                    )
+                    .font(.headline)
                 }
             } else {
                 VStack(spacing: 4) {
@@ -45,7 +49,7 @@ struct TireDiagram: View {
                         HStack {
                             Text("Sensor \(sensor.id)").foregroundStyle(.secondary)
                             Spacer()
-                            Text(sensor.pressure(psi: units.usesPSI)).font(.headline)
+                            Text(sensor.pressure(units.pressure)).font(.headline)
                                 .foregroundStyle(isLow(sensor) ? Color.red : .primary)
                             if let temperature = sensor.temperature(units.temperature) {
                                 Text(temperature).foregroundStyle(.secondary)
@@ -61,7 +65,7 @@ struct TireDiagram: View {
         .lineLimit(1)
         .minimumScaleFactor(0.65)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(sample.summary(psi: units.usesPSI))
+        .accessibilityLabel(sample.summary(units.pressure))
     }
 
     private func side(_ front: TireSample.Sensor, _ rear: TireSample.Sensor) -> some View {
@@ -75,7 +79,7 @@ struct TireDiagram: View {
 
     private func reading(_ sensor: TireSample.Sensor) -> some View {
         VStack(spacing: 0) {
-            Text(sensor.pressure(psi: units.usesPSI))
+            Text(sensor.pressure(units.pressure))
                 .foregroundStyle(isLow(sensor) ? Color.red : .primary)
                 .font(
                     .system(compact ? .headline : .largeTitle, design: .rounded, weight: .semibold)

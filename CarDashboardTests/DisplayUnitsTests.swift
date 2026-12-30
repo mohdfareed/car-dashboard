@@ -5,6 +5,8 @@ import Testing
 
 @MainActor
 struct DisplayUnitsTests {
+    private let storage = TestStorage()
+
     @Test func tachometerUsesThousandsWithoutRoundingDiagnosticReadings() {
         let rpm = Metric.rpm
         #expect(rpm.dashboardValue(nil, .us) == "—")
@@ -65,6 +67,22 @@ struct DisplayUnitsTests {
         #expect(preferences.displayUnits() == .metric)
     }
 
+    @Test func pressureOverrideUsesTheSensorUnitsAndKeepsSmallChangesVisible() {
+        var units = DisplayUnits.us
+        #expect(Metric.vaporPressure.unit(units) == "Pa")
+        units.pressureOverride = .bar
+        for metric in [Metric.manifold, .fuelPressure, .barometric, .tirePressure] {
+            #expect(metric.unit(units) == "bar")
+            #expect(metric.convert(235, units) == 2.35)
+        }
+        #expect(Metric.vaporPressure.format(-230, units) != Metric.vaporPressure.format(0, units))
+        units.pressureOverride = .kPa
+        #expect(Metric.vaporPressure.convert(-230, units) == -0.23)
+        units.pressureOverride = .psi
+        #expect(abs(Metric.tirePressure.convert(220, units) - 31.91) < 0.01)
+        #expect(Metric.speed.unit(units) == "mph")
+    }
+
     @Test func reportAndTireTemperaturesFollowOverrides() throws {
         var preferences = Preferences()
         preferences.units = .us
@@ -73,7 +91,7 @@ struct DisplayUnitsTests {
         let units = preferences.displayUnits()
         let sensor = try #require(Drive.tires(at: .now).sensors.first)
         #expect(sensor.temperature(units.temperature) == "31°C")
-        #expect(sensor.pressure(psi: units.usesPSI) == "33")
+        #expect(sensor.pressure(units.pressure) == "33")
         let report = Drive.diagnostics(fault: true).summary(
             vehicle: .camry, source: .simulation, units: units)
         #expect(report.contains("44 km/h"))
@@ -82,14 +100,8 @@ struct DisplayUnitsTests {
     }
 
     @Test func cachedReadingsChangeUnitsWithoutChangingAgeOrPrecision() throws {
-        let suite = UUID().uuidString
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        let url = FileManager.default.temporaryDirectory.appending(path: suite)
-        defer {
-            defaults.removePersistentDomain(forName: suite)
-            try? FileManager.default.removeItem(at: url)
-        }
-        let session = VehicleSession(defaults: defaults, snapshotURL: url)
+        let url = storage.snapshotURL
+        let session = VehicleSession(defaults: storage.defaults, snapshotURL: url)
         session.preferences.units = .metric
         let date = Date.now.addingTimeInterval(-600)
         let snapshot = VehicleSnapshot(
@@ -112,7 +124,7 @@ struct DisplayUnitsTests {
         #expect(miles.range == Metric.estimatedRange.format(100.6, .us))
         #expect(miles.distance == Metric.tripDistance.format(16.09344, .us))
         #expect(miles.distanceUnit == "mi")
-        #expect(!miles.displayUnits.usesPSI)
+        #expect(miles.displayUnits.pressure == .kPa)
         #expect(miles.displayUnits.temperature == .celsius)
         session.preferences.temperatureOverride = .fahrenheit
         let warmer = try #require(VehicleSnapshot.forWidget(from: url))

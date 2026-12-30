@@ -10,12 +10,43 @@ final class SavedVehicle {
     var distance = 0.0
     var fuel = 0.0
     var tireOrder: [Int]?
+    var wheelInches: Int?
+    // Keep pressure-only selections from earlier versions as manual overrides.
     var coldTirePSI: Int?
+
     var notifiedAlerts: [String]?
     var usesOilCounter: Bool?
     var oilChangedAt: Date?
     var oilIntervalMonths: Int?
     private var tireData: Data?
+    private var dashboardData: Data?
+    private var settingsData: Data?
+
+    enum TireTarget: Hashable {
+        case unset
+        case wheel(Int)
+        case manual(Int)
+    }
+
+    @MainActor var tireTarget: TireTarget {
+        if let coldTirePSI { return .manual(coldTirePSI) }
+        if let wheelInches { return .wheel(wheelInches) }
+        return .unset
+    }
+
+    @MainActor var targetPSI: Int? {
+        coldTirePSI ?? vehicle.profile.wheels.first { $0.inches == wheelInches }?.coldPSI
+    }
+
+    @MainActor var lastState: VehicleState? {
+        get { dashboardData.flatMap { try? JSONDecoder().decode(VehicleState.self, from: $0) } }
+        set { dashboardData = newValue.flatMap { try? JSONEncoder().encode($0) } }
+    }
+
+    @MainActor var settings: VehicleSettings? {
+        get { settingsData.flatMap { try? JSONDecoder().decode(VehicleSettings.self, from: $0) } }
+        set { settingsData = newValue.flatMap { try? JSONEncoder().encode($0) } }
+    }
 
     @MainActor var lastTires: TireSample? {
         get {
@@ -26,6 +57,11 @@ final class SavedVehicle {
             return sample
         }
         set { tireData = newValue.flatMap { try? JSONEncoder().encode($0) } }
+    }
+
+    // Older profiles may have positions saved before the first stored pressure scan.
+    @MainActor var tireSensorIDs: [Int] {
+        lastTires?.sensors.map(\.id) ?? tireOrder?.sorted() ?? []
     }
 
     var vehicle: Vehicle { Vehicle(rawValue: profile) ?? .generic }
@@ -46,11 +82,23 @@ final class VehicleHistory {
             "Vehicles", groupContainer: .none, cloudKitDatabase: .none))
 
     private let store: ModelContainer?
+    private let defaults: UserDefaults
+    private let selectionKey = "selectedVehicle"
+
+    var selected: SavedVehicle? {
+        get {
+            let key =
+                defaults.data(forKey: selectionKey) ?? defaults.data(forKey: "snapshotVehicle")
+            return vehicles.first { $0.key == key } ?? vehicles.first
+        }
+        set { defaults.set(newValue?.key, forKey: selectionKey) }
+    }
     private(set) var vehicles: [SavedVehicle] = []
     private(set) var unavailable = false
 
-    init(store: ModelContainer?) {
+    init(store: ModelContainer?, defaults: UserDefaults = .standard) {
         self.store = store
+        self.defaults = defaults
         guard let store,
             let saved = try? store.mainContext.fetch(FetchDescriptor<SavedVehicle>())
         else {
@@ -82,7 +130,9 @@ final class VehicleHistory {
     }
 
     func remove(_ saved: SavedVehicle) {
+        let removingSelection = selected === saved
         vehicles.removeAll { $0 === saved }
+        if removingSelection { selected = vehicles.first }
         store?.mainContext.delete(saved)
         save()
     }

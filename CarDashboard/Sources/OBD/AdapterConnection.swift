@@ -6,6 +6,7 @@ struct AdapterDevice: Identifiable {
 }
 
 enum AdapterEvent {
+    case radioPower(Bool)
     case connecting
     case ready(UUID)
     case failed(ConnectionIssue)
@@ -38,6 +39,7 @@ final class AdapterConnection {
     private let recorder: SessionRecorder
     private(set) var savedID: UUID?
     private(set) var issue: ConnectionIssue?
+    private(set) var limitedDiagnostics = false
     private var retry: Task<Void, Never>?
     @ObservationIgnored private var retried = false
     @ObservationIgnored private var waitingForReturn = false
@@ -62,10 +64,15 @@ final class AdapterConnection {
             && issue != .poweredOff
     }
     var status: String? {
+        if issue == .poweredOff { return "Bluetooth off" }
         if retryScheduled { return "Retrying connection…" }
         guard scanning else { return nil }
         if !devices.isEmpty { return "Choose an adapter" }
         return savedID == nil ? "Searching for \(name)" : "Waiting for \(name)"
+    }
+
+    func radioPower(_ enabled: Bool) {
+        if !enabled { issue = .poweredOff } else if issue == .poweredOff { issue = nil }
     }
 
     func remember(_ id: UUID) {
@@ -87,9 +94,11 @@ final class AdapterConnection {
         beginScan()
     }
 
-    private func beginScan() {
+    private func beginScan(limited: Bool = false) {
+        retry?.cancel()
         retry = nil
         issue = nil
+        limitedDiagnostics = limited
         transport.scan(preferred: savedID)
     }
 
@@ -114,6 +123,14 @@ final class AdapterConnection {
         let wait = allowBackground && engineSilent && (inBackground || retried)
         disconnect(reason, waitForDeparture: wait)
         if inBackground && !allowBackground { return }
+        if reason == .oversizedReply || reason == .filterRestore {
+            // Reinitialize the saved adapter once without the optional bus changes.
+            // A second overflow must not keep waking the adapter while parked.
+            guard savedID != nil, !limitedDiagnostics else { return }
+            recorder.log(.session, "Reconnecting without filter or protocol changes")
+            beginScan(limited: true)
+            return
+        }
         if reason == .interrupted, savedID != nil {
             guard !waitingForReturn else { return }
             recorder.log(.session, "Waiting for adapter to return")
@@ -129,7 +146,8 @@ final class AdapterConnection {
         retry = Task { [weak self] in
             try? await Task.sleep(for: .seconds(5))
             guard !Task.isCancelled else { return }
-            self?.beginScan()
+            guard let self else { return }
+            self.beginScan(limited: self.limitedDiagnostics)
         }
     }
 

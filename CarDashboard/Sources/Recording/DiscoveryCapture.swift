@@ -6,106 +6,132 @@ extension VehicleSession {
             && readings[.speed]?.value == 0 && gear == .park
     }
 
-    func supportsCapture(_ step: DiscoveryStep) -> Bool {
-        guard let requests = vehiclePolling?.requests else { return false }
-        switch step {
-        case .odometer, .returnToPark: return requests.odometer != nil
-        case .tires: return requests.tires != nil
-        case .service: return requests.serviceMiles != nil
-        case .electrical: return supported.contains(.voltage) && supported.contains(.rpm)
-        default: return step.signal != nil && requests.comparison != nil
+    var canStartVehicleCheck: Bool {
+        guard !isSimulation, !inBackground, recorder.active == nil else { return false }
+        guard state == .live else { return true }
+        return (!offers(.speed) || readings[.speed]?.value == 0) && (gear == nil || gear == .park)
+    }
+
+    var parkedChecks: [DiscoveryStep] {
+        guard let requests = vehiclePolling?.requests, requests.selector != nil else { return [] }
+        var checks: [DiscoveryStep] = []
+        if requests.clusterSwitches != nil { checks.append(.clusterSwitches) }
+        if requests.bodySwitches != nil { checks.append(.bodySwitches) }
+        if requests.serviceMiles != nil { checks.append(.service) }
+        if requests.oilCandidate != nil && !supported.contains(.oil) {
+            checks.append(.oilTemperature)
+        }
+        if requests.odometer != nil { checks.append(.odometer) }
+        return checks
+    }
+
+    func parkedStatus(_ step: DiscoveryStep) -> FeatureStatus {
+        if let status = checkResults[step] { return status }
+        return parkedForDiscovery ? .notChecked : .needsPark
+    }
+
+    func startVehicleCheck(after visit: DiscoveryVisit? = nil) {
+        guard canStartVehicleCheck else { return }
+        startRecording(visit: recorder.nextVisit(after: visit), duration: .seconds(60))
+        guard let guide = recorder.discovery else { return }
+        checkResults.removeAll()
+        unverifiedIndicators.removeAll()
+        recorder.completedFeatures = { [weak self] in
+            guard let self, self.state == .live else { return nil }
+            return self.featureSections
+        }
+        if state == .live {
+            refreshDiagnostics()
+            scheduleParkedChecks()
+        } else {
+            guide.startOnConnection = true
         }
     }
 
-    func queueCapture(_ guide: VehicleDiscovery) {
-        guard recorder.discovery === guide, !guide.waiting, parkedForDiscovery,
-            supportsCapture(guide.step), tireScan != .reading, tireScan != .requested,
-            odometerTest != .reading, odometerTest != .requested
+    func scheduleParkedChecks() {
+        guard let guide = recorder.discovery, !inBackground else { return }
+        guide.startOnConnection = false
+        guide.pending = parkedChecks
+        if vehiclePolling?.requests.tires != nil && tireScan != .reading && tireScan != .requested {
+            guide.pending.append(.tires)
+        }
+    }
+
+    // One check per fresh speed sample. Never resume queued probes after moving,
+    // going into the background, changing vehicles, or stopping the check.
+    func advanceCheck(_ guide: VehicleDiscovery, reader: OBDReader, speed: Double?) async throws {
+        guard recorder.discovery === guide, !guide.pending.isEmpty, let polling = vehiclePolling
         else { return }
-        if guide.step == .odometer || guide.step == .returnToPark {
-            odometerTest = .idle
-            guide.comparedOdometer = nil
-        }
-        guide.message = nil
+        let step = guide.pending.removeFirst()
+        guide.select(step)
         guide.waiting = true
-        recorder.checkpoint(guide.step, "Capture requested")
-    }
-
-    // Called only from the serialized polling loop after a new speed response.
-    func captureDiscovery(_ guide: VehicleDiscovery, reader: OBDReader, speed: Double?) async throws
-    {
-        guard let polling = vehiclePolling, speed == 0, !inBackground, guide === recorder.discovery,
-            guide.waiting, supportsCapture(guide.step), let measured = readings[.speed]?.updatedAt
-        else {
-            guide.finish("Couldn’t confirm a stop in Park.", success: false, recorder: recorder)
-            return
-        }
-        let step = guide.step
+        checkResults[step] = .waiting
         func active() -> Bool {
             polling === vehiclePolling && !inBackground && guide === recorder.discovery
                 && guide.step == step && guide.waiting
         }
-        if step == .odometer || step == .returnToPark {
-            try await testOdometer(reader, speed: speed, guide: guide)
+        func finish(_ status: FeatureStatus, _ detail: String) {
             guard active() else { return }
-            guard case .finished(let values) = odometerTest else {
-                guide.finish(
-                    "No odometer comparison available.", success: false, recorder: recorder)
-                return
-            }
-            guard !values.candidates.isEmpty else {
-                guide.finish(values.coverage, success: false, recorder: recorder)
-                return
-            }
-            if step == .odometer { guide.firstOdometer = values }
-            guide.comparedOdometer = values
-            guide.waiting = false
-            recorder.checkpoint(step, values.coverage)
-            return
+            checkResults[step] = status
+            guide.finish(
+                detail, success: status == .unverified || status == .received, recorder: recorder)
+        }
+        func cancel() {
+            finish(.needsPark, "Couldn’t confirm a stop in Park.")
+            guide.cancelChecks()
+        }
+        guard speed == 0, let measured = readings[.speed]?.updatedAt, active() else {
+            return cancel()
         }
         let selector = try await polling.readSelector(reader)
         try Task.checkCancellation()
         guard active() else { return }
         record(.selector(selector))
-        guard selector == .park, Date.now.timeIntervalSince(measured) < 3 else {
-            guide.finish("Couldn’t confirm a stop in Park.", success: false, recorder: recorder)
-            return
-        }
-        if step == .tires {
-            let count = try await scanTires(reader, polling: polling, manual: true)
-            if active() {
-                guide.finish("\(count) pressure readings", success: count >= 4, recorder: recorder)
-            }
-        } else if let signal = step.signal {
-            let bytes = try await polling.requests.comparison?(reader, signal, active)
+        guard parkedForDiscovery, Date.now.timeIntervalSince(measured) < 3 else { return cancel() }
+
+        let reads = polling.requests
+        switch step {
+        case .clusterSwitches, .bodySwitches:
+            let read = step == .clusterSwitches ? reads.clusterSwitches : reads.bodySwitches
+            let probe = try await read?(reader, active)
             try Task.checkCancellation()
-            if active() { guide.capture(bytes, recorder: recorder) }
-        } else if step == .electrical {
-            guard reader.supported.contains(0x42), let rpm = readings[.rpm], (rpm.value ?? 0) > 500,
-                Date.now.timeIntervalSince(rpm.updatedAt ?? .distantPast) < 4
-            else {
-                guide.finish(
-                    "Needs a running engine and module voltage.", success: false, recorder: recorder
-                )
-                return
+            guard active() else { return }
+            guard let probe else { return finish(.noReply, "No switch reading") }
+            let fields = probe.fields
+            guard !fields.isEmpty else {
+                return finish(
+                    .unavailable, "No matching switches in \(probe.byteCount) data bytes.")
             }
-            let data = try await reader.current(0x42)
+            unverifiedIndicators.formUnion(fields.map(\.alarm))
+            let summary = fields.map { "\($0.name) \($0.set ? "set" : "clear")" }
+            finish(.unverified, "Unverified · " + summary.joined(separator: " · "))
+        case .odometer:
+            let values = try await reads.odometer?(reader, active)
             try Task.checkCancellation()
-            let volts = data.flatMap { bytes in
-                OBD.parameters.first { $0.metric == .voltage }?.decode(bytes)
-            }
-            if active() { guide.captureVoltage(volts, recorder: recorder) }
-        } else if step == .service {
-            let miles = try await polling.requests.serviceMiles?(reader, active)
+            let found = values?.candidates.isEmpty == false
+            finish(found ? .unverified : .noReply, values?.coverage ?? "No reading")
+        case .oilTemperature:
+            let value = try await reads.oilCandidate?(reader)
+            try Task.checkCancellation()
+            finish(
+                value == nil ? .noReply : .unverified,
+                value == nil ? "No reading" : "Candidate only")
+        case .service:
+            let miles = try await reads.serviceMiles?(reader, active)
             try Task.checkCancellation()
             guard active() else { return }
             acceptServiceCounter(miles)
-            guide.finish(
-                miles == nil
-                    ? "No usable counter" : "Experimental reading. Compare with your records.",
-                success: miles != nil, recorder: recorder)
-        } else {
-            guide.interrupt()
+            finish(
+                miles == nil ? .noReply : .unverified,
+                miles == nil ? "No usable counter" : "Compare with service records.")
+        case .tires:
+            let count = try await scanTires(reader, polling: polling, manual: true)
+            finish(
+                count >= 4 ? .received : count > 0 ? .partial : .noReply,
+                "\(count) pressure readings")
+        default:
+            // Other step IDs are retained to display recordings from earlier app versions.
+            guide.cancelChecks()
         }
     }
 
@@ -170,5 +196,21 @@ extension OdometerReadings {
         }
         return
             "Standard \(status(standard)) · Manufacturer \(status(manufacturer)) · Cluster \(status(broadcast))"
+    }
+}
+
+// Report named switch states only. A switch alone doesn't establish a dashboard warning.
+extension IndicatorProbe {
+    fileprivate var fields: [(alarm: VehicleAlert, name: String, set: Bool)] {
+        let switches: [(VehicleAlert, String, Bool?)] = [
+            (.oilPressure, "Oil pressure switch", oilPressure),
+            (.engine, "Engine light", checkEngine),
+            (.passengerBelt, "Passenger buckle", passengerBuckle),
+            (.driverBelt, "Driver buckle", driverBuckle),
+            (.doorOpen, "Door switch", doorOpen),
+        ]
+        return switches.compactMap { alarm, name, reading in
+            reading.map { (alarm, name, $0) }
+        }
     }
 }

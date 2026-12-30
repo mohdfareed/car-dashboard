@@ -64,6 +64,22 @@ final class WidgetStore {
         lastSave = nil
     }
 
+    func savedSnapshot(for key: Data) -> VehicleSnapshot? {
+        vehicleKey == key ? VehicleSnapshot.load(from: url) : nil
+    }
+
+    func showSaved(_ snapshot: VehicleSnapshot?, for key: Data) {
+        guard let snapshot else {
+            if vehicleKey != key { clear() }
+            return
+        }
+        guard snapshot != savedSnapshot(for: key), (try? snapshot.save(to: url)) != nil else {
+            return
+        }
+        defaults.set(key, forKey: "snapshotVehicle")
+        reload()
+    }
+
     func showPreview(_ snapshot: VehicleSnapshot?) {
         guard let previewURL, let snapshot, (try? snapshot.save(to: previewURL)) != nil
         else { return }

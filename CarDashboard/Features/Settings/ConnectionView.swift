@@ -1,111 +1,101 @@
 import SwiftUI
 
+/// Shared by the dashboard’s vehicle button and Settings.
 struct ConnectionView: View {
     @Environment(VehicleSession.self) private var session
 
     var body: some View {
-        @Bindable var session = session
         Form {
-            Section {
-                if session.source == .obd {
+            if session.isSimulation {
+                simulation
+            } else {
+                if session.history.vehicles.count > 1, let selected = session.savedVehicle {
                     Picker(
-                        "Profile",
-                        selection: Binding(get: { session.vehicle }, set: session.selectVehicle)
+                        "Saved Vehicle",
+                        selection: Binding(
+                            get: { selected.key },
+                            set: { key in
+                                if let car = session.history.vehicles.first(where: { $0.key == key }
+                                ) {
+                                    session.selectSaved(car)
+                                }
+                            })
                     ) {
-                        ForEach(Vehicle.allCases, id: \.self) { vehicle in
-                            Text(vehicle.profile.pickerTitle).tag(vehicle)
+                        ForEach(session.history.vehicles, id: \.key) { car in
+                            Text("\(car.vehicle.name) · \(car.suffix)").tag(car.key)
                         }
                     }
-                } else {
-                    LabeledContent("Vehicle", value: session.vehicle.name)
+                    .privacySensitive()
+                    .disabled(!session.canSelectSaved)
                 }
-                Text(session.vehicle.details).foregroundStyle(.secondary)
-                if let capacity = session.vehicle.tankLiters {
-                    let volume = capacity / session.units.litersPerFuelUnit
-                    let unit = session.units.system == .us ? "US gal" : "L"
-                    LabeledContent(
-                        "Fuel tank",
-                        value:
-                            "\(volume.formatted(.number.precision(.fractionLength(0...1)))) \(unit)"
-                    )
-                }
-                NavigationLink("Vehicle Information") {
-                    VehicleInformationView()
-                }
-                .accessibilityIdentifier("vehicleInformation")
-            } footer: {
-                if session.source == .obd {
-                    if let vin = session.identity.vin {
-                        Text(
-                            vin.vehicle == session.vehicle
-                                ? "Profile identified from the VIN."
-                                : session.vehicle == .generic
-                                    ? "Using standard readings for this vehicle."
-                                    : "Using the profile you chose for this vehicle.")
-                    } else {
-                        Text(
-                            "The app checks the VIN when you connect. If it’s unavailable, it uses the profile selected here."
-                        )
-                    }
-                }
+                connection
             }
-            if session.source == .simulation {
-                Section("Simulation") {
-                    Button("End Simulation", systemImage: "stop.circle") {
-                        session.select(.obd)
-                    }
-                    .accessibilityIdentifier("endSimulation")
-                    Picker("Drive", selection: $session.preferences.drive) {
-                        ForEach(Drive.allCases, id: \.self) { Text($0.rawValue) }
-                    }
-                    Toggle(
-                        "Simulate Check Engine Light",
-                        isOn: Binding(
-                            get: { session.simulatedFault }, set: session.setSimulatedFault)
-                    )
-                    .accessibilityIdentifier("simulateFault")
-                    Toggle(
-                        "Simulate Warning Lights",
-                        isOn: Binding(
-                            get: { session.simulatedWarnings }, set: session.setSimulatedWarnings)
-                    )
-                    .accessibilityIdentifier("simulateWarnings")
-                    Toggle(
-                        "Simulate Generated Alarms",
-                        isOn: Binding(
-                            get: { session.simulatedGenerated },
-                            set: session.simulateGeneratedAlarms)
-                    )
-                    .accessibilityIdentifier("simulateGenerated")
-                }
-            } else {
-                adapterSection
-            }
+            VehicleInformationView()
         }
         .navigationTitle("Vehicle")
         .navigationBarTitleDisplayMode(.inline)
     }
 
-    private var adapterSection: some View {
+    private var simulation: some View {
         @Bindable var session = session
         return Section {
-            LabeledContent(session.adapter.name) { SourceLabel() }
+            Button("End Simulation", systemImage: "stop.circle") { session.select(.obd) }
+                .accessibilityIdentifier("endSimulation")
+            Picker("Drive", selection: $session.preferences.drive) {
+                ForEach(Drive.allCases, id: \.self) { Text($0.rawValue) }
+            }
+            Toggle(
+                "Check Engine Light",
+                isOn: Binding(
+                    get: { session.simulatedFault }, set: session.setSimulatedFault)
+            )
+            .accessibilityIdentifier("simulateFault")
+            Toggle(
+                "Warning Lights",
+                isOn: Binding(
+                    get: { session.simulatedWarnings }, set: session.setSimulatedWarnings)
+            )
+            .accessibilityIdentifier("simulateWarnings")
+            Menu {
+                ForEach(session.sensorAlarms.filter { $0 != .engine }) { alarm in
+                    Toggle(
+                        alarm.sign.name, systemImage: alarm.sign.symbol,
+                        isOn: Binding(
+                            get: { session.sensorState(alarm) == true },
+                            set: { session.setSimulatedLight(alarm, enabled: $0) }))
+                }
+            } label: {
+                LabeledContent(
+                    "Choose Lights",
+                    value: "\(session.warningLights?.values.filter { $0 }.count ?? 0) selected")
+            }
+            .menuActionDismissBehavior(.disabled)
+            Toggle(
+                "Generated Alarms",
+                isOn: Binding(
+                    get: { session.simulatedGenerated }, set: session.simulateGeneratedAlarms)
+            )
+            .accessibilityIdentifier("simulateGenerated")
+        } header: {
+            Text("Simulation")
+        } footer: {
+            Text("Leaving the app ends the simulation. Your saved cars stay unchanged.")
+        }
+    }
+
+    private var connection: some View {
+        Section {
+            LabeledContent(session.adapter.name, value: session.connectionTitle)
             if let issue = session.issue {
                 Text(issue.localizedDescription).foregroundStyle(.secondary)
             }
             if session.state == .live {
-                LabeledContent("Available readings", value: session.supported.count.formatted())
+                if session.adapter.limitedDiagnostics {
+                    Button("Retry All Readings") { session.scanForAdapters() }
+                }
             } else {
                 ForEach(session.adapter.devices) { device in
-                    Button {
-                        session.connect(device)
-                    } label: {
-                        HStack {
-                            Text(device.name)
-                            Spacer()
-                            Text("Connect")
-                        }
-                    }
+                    Button("Connect \(device.name)") { session.connect(device) }
                 }
                 if session.issue == .unauthorized,
                     let settings = URL(string: UIApplication.openSettingsURLString)
@@ -115,26 +105,23 @@ struct ConnectionView: View {
                     Button("Retry Connection") { session.scanForAdapters() }
                         .accessibilityIdentifier("retryConnection")
                 }
-                Button("Try Simulation") { session.select(.simulation) }
-                    .accessibilityIdentifier("startSimulation")
+                if session.state == .offline || session.state == .connecting {
+                    Button("Try Simulation") { session.select(.simulation) }
+                        .accessibilityIdentifier("startSimulation")
+                }
             }
             if session.adapterID != nil {
-                if session.adapter.supportsBackground {
-                    Toggle("Connect in Background", isOn: $session.preferences.connectInBackground)
-                }
                 Button("Forget Adapter", role: .destructive) { session.forgetAdapter() }
             }
         } header: {
-            Text("Adapter")
+            Text("Connection")
         } footer: {
-            if session.adapterID != nil {
-                Text(
-                    session.adapter.supportsBackground && session.preferences.connectInBackground
-                        ? "Car Dashboard can reconnect to this adapter and continue your trip while you use other apps. Background readings stop when the engine stops responding."
-                        : "Leaving Car Dashboard disconnects the adapter and ends the trip."
-                )
-            } else if session.issue != .unavailable {
+            if session.state == .offline && session.adapterID == nil
+                && session.issue != .unavailable
+            {
                 Text(session.adapter.pairingInstructions)
+            } else if session.adapterID != nil && session.adapter.supportsBackground {
+                Text("Connects automatically, including while you use other apps.")
             }
         }
     }

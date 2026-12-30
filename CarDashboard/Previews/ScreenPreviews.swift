@@ -79,7 +79,7 @@
         PreviewDrive(warnings: true) { NavigationStack { MaintenanceView() } }
     }
 
-    #Preview("Vehicle discovery") {
-        PreviewDrive { NavigationStack { DiscoveryView() } }
+    #Preview("Vehicle Check") {
+        PreviewDrive { NavigationStack { DeveloperView() } }
     }
 #endif

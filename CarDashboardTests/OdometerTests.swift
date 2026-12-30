@@ -1,79 +1,80 @@
 import Foundation
-import SwiftUI
 import Testing
 
 @testable import CarDashboard
 
 @MainActor
 struct OdometerTests {
-    @Test func manualRequestRequiresFreshSpeedAndPark() async throws {
-        for scenario in ["moving", "drive", "park"] {
-            let suite = UUID().uuidString
-            let defaults = try #require(UserDefaults(suiteName: suite))
-            let adapter = TestAdapter()
-            adapter.features = [.stpx, .stnMonitor]
-            let recorder = SessionRecorder(
-                directory: FileManager.default.temporaryDirectory.appending(path: suite))
-            let session = VehicleSession(defaults: defaults, recorder: recorder, adapter: adapter)
-            defer {
-                session.stop()
-                defaults.removePersistentDomain(forName: suite)
-            }
-            session.selectVehicle(.camry)
-            session.preferences.units = .us
-            #expect(!session.canTestOdometer)
-            var samples = 0
-            var monitors = 0
-            let transport = OBDReader { request in
-                switch request {
-                case .setup: return "OK"
-                case .information(.supported), .codes: return "NO DATA"
-                case .current(0): return "7E8 06 41 00 00 08 00 00"
-                case .current(0x0D):
-                    samples += 1
-                    if samples == 3 { throw ConnectionIssue.interrupted }
-                    if samples == 2 {
-                        #expect(session.canTestOdometer)
-                        session.requestOdometerTest()
-                        #expect(!session.canTestOdometer)
-                        if scenario == "moving" { return "7E8 03 41 0D 01" }
-                    }
-                    return "7E8 03 41 0D 00"
-                case .camry(.selector):
-                    return scenario == "drive"
-                        ? "7E8 06 61 25 00 00 00 10" : "7E8 06 61 25 00 00 00 80"
-                case .camry(.odometer):
-                    #expect(scenario == "park")
-                    return "NO DATA"
-                case .camry(.protocolNumber): return "6"
-                case .camry(.monitor):
-                    monitors += 1
-                    return "611 00 00 00 04 00 00 F2 B9"
-                case .camry: return "OK"
-                default: throw ConnectionIssue.adapter
-                }
-            }
-            await #expect(throws: ConnectionIssue.interrupted) {
-                try await session.poll(using: transport)
-            }
-            if scenario == "park" {
-                #expect(monitors == 1)
-                #expect(
-                    session.odometerTest
-                        == .finished(
-                            .init(
-                                standard: .notAdvertised, manufacturer: .unavailable,
-                                broadcast: .miles(62137))))
-                try SessionTests.capture(
-                    DeveloperView().environment(session), name: "Odometer",
-                    size: CGSize(width: 350, height: 650))
-            } else {
-                #expect(monitors == 0)
-                #expect(session.odometerTest == .parkRequired)
-            }
-            session.selectVehicle(.generic)
-            #expect(!session.canTestOdometer && session.odometerTest == .idle)
+    private let storage = TestStorage()
+
+    @Test(arguments: ["moving", "drive", "park"])
+    func odometerCheckRequiresFreshSpeedAndPark(_ scenario: String) async throws {
+        let adapter = TestAdapter()
+        adapter.features = [.stpx, .stnMonitor]
+        let recorder = SessionRecorder(directory: storage.directory)
+        let session = VehicleSession(
+            defaults: storage.defaults, recorder: recorder, adapter: adapter)
+        defer {
+            session.stop()
+            recorder.stop()
         }
+        session.selectVehicle(.camry)
+        session.preferences.units = .us
+        #expect(session.parkedChecks.isEmpty)
+        var samples = 0
+        var monitors = 0
+        let transport = OBDReader { request in
+            switch request {
+            case .setup: return "OK"
+            case .information(.supported), .codes: return "NO DATA"
+            case .current(0): return "7E8 06 41 00 00 08 00 00"
+            case .current(0x0D):
+                samples += 1
+                if samples == 3 { throw ConnectionIssue.interrupted }
+                if samples == 2 {
+                    session.startVehicleCheck()
+                    let guide = try #require(recorder.discovery)
+                    #expect(guide.pending.contains(.odometer))
+                    guide.pending = [.odometer]
+                    #expect(!session.canStartVehicleCheck)
+                    if scenario == "moving" { return "7E8 03 41 0D 01" }
+                }
+                return "7E8 03 41 0D 00"
+            case .camry(.selector):
+                return scenario == "drive"
+                    ? "7E8 06 61 25 00 00 00 10" : "7E8 06 61 25 00 00 00 80"
+            case .camry(.odometer):
+                #expect(scenario == "park")
+                return "NO DATA"
+            case .camry(.protocolNumber): return "6"
+            case .camry(.monitor):
+                monitors += 1
+                return "611 00 00 00 04 00 00 F2 B9"
+            case .camry: return "OK"
+            default: throw ConnectionIssue.adapter
+            }
+        }
+        await #expect(throws: ConnectionIssue.interrupted) {
+            try await session.poll(using: transport)
+        }
+        if scenario == "park" {
+            #expect(monitors == 1)
+            #expect(session.parkedStatus(.odometer) == .unverified)
+            recorder.stop()
+            let url = try #require(recorder.files.first)
+            let text = try String(contentsOf: url, encoding: .utf8)
+            #expect(text.contains("Cluster mi"))
+            let report = try IntegrationReport.load(url)
+            #expect(
+                report.steps[DiscoveryStep.odometer.rawValue]?.detail.contains("62137") == false
+            )
+            #expect(!text.contains("F2 B9"))
+        } else {
+            #expect(monitors == 0)
+            #expect(session.parkedStatus(.odometer) == .needsPark)
+        }
+        session.selectVehicle(.generic)
+        #expect(session.parkedChecks.isEmpty && session.checkResults.isEmpty)
     }
 
     @Test func comparesThreeIndependentReadingsAndRestoresCAN() async throws {
@@ -135,7 +136,7 @@ struct OdometerTests {
             default: return "OK"
             }
         }
-        await #expect(throws: ConnectionIssue.adapter) {
+        await #expect(throws: ConnectionIssue.filterRestore) {
             try await reader.camryOdometer { true }
         }
     }

@@ -13,7 +13,7 @@ struct TireTile: View {
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 HStack(spacing: 4) {
-                    if session.tires == nil { Text("Saved") }
+                    if session.tires == nil && !session.viewingSaved { Text("Saved") }
                     Text(.currentDate, format: .reference(to: tires.date, maxFieldCount: 1))
                 }
                 .font(.caption)

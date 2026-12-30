@@ -11,10 +11,18 @@ struct OBDTests {
         #expect(try buffer.append(Data("7E8 04 41 0C".utf8)) == nil)
         #expect(try buffer.append(Data(" 1A F8\r".utf8)) == nil)
         #expect(try buffer.append(Data(">".utf8)) == "7E8 04 41 0C 1A F8\r")
-        #expect(throws: ConnectionIssue.self) { try buffer.append(Data(repeating: 0, count: 9000)) }
         var earlyReply = ReplyBuffer()
         #expect(try earlyReply.append(Data("OK\r>".utf8)) == nil)
         #expect(earlyReply.acknowledge() == "OK\r")
+    }
+
+    @Test func oversizedReplyIsRecoverableWithoutDecodingPartialData() throws {
+        var buffer = ReplyBuffer()
+        #expect(buffer.acknowledge() == nil)
+        #expect(try buffer.append(Data(repeating: 0x20, count: 8192)) == nil)
+        #expect(throws: ConnectionIssue.oversizedReply) {
+            try buffer.append(Data(">".utf8))
+        }
     }
 
     @Test func diagnosticSession() async throws {
@@ -88,9 +96,8 @@ struct OBDTests {
         }
     }
 
-    @Test func sensorConversions() throws {
+    @Test func sensorConversions() {
         let all = OBD.parameters
-        #expect(Set(all.map(\.metric)) == Set(Metric.sensors))
         #expect(Set(all.map(\.pid)).count == all.count)
         for parameter in all { #expect(parameter.decode([]) == nil) }
         func decode(_ metric: Metric, _ bytes: [UInt8]) -> Double? {
@@ -102,7 +109,11 @@ struct OBDTests {
         #expect(decode(.vaporPressure, [0xFF, 0xFC]) == -1)
         #expect(decode(.voltage, [0x36, 0xB0]) == 14)
         #expect(decode(.lambda2, [128, 0, 1, 2]) == 1)
-        #expect(decode(.rpm, [0]) == nil)
+        #expect(decode(.rpm, [0x1F, 0x40]) == 2000)
+        #expect(decode(.airFlow, [0x03, 0xE8]) == 10)
+        #expect(decode(.fuelRate, [0x00, 0x78]) == 6)
+        #expect(decode(.rpm, [0x1F]) == nil)
+        #expect(decode(.lambda2, [128, 0, 1]) == nil)
         #expect(Metric.coolant.convert(100, .us) == 212)
         #expect(abs(Metric.speed.convert(100, .us) - 62.137) < 0.001)
     }
@@ -112,7 +123,10 @@ struct OBDTests {
         let metrics = (0..<(3 * OBD.parameters.count)).compactMap { _ in
             schedule.next(widgets: [.rpm, .speed], detail: .fuel)?.metric
         }
-        #expect(Set(metrics) == Set(Metric.sensors))
+        #expect(
+            Set(metrics)
+                == Set(Metric.sensors).subtracting([.gear, .transmissionTemperature, .tirePressure])
+        )
         #expect(metrics.filter { $0 == .fuel }.count >= OBD.parameters.count)
         var full = PollSchedule(OBD.parameters)
         for _ in 0..<4 {

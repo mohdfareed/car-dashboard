@@ -2,12 +2,20 @@ import Foundation
 
 extension VehicleSession {
     func recordAlert(_ alert: VehicleAlert, _ value: Double?, complete: Bool = true) {
-        guard state == .live || state == .simulation, let value else { return }
+        guard let value else { return }
         let settings = alerts
+        if viewingSaved {
+            // Editing a limit can change a saved sign, never send or clear a notification.
+            _ = alertMonitor.record(
+                alert, value: value, settings: settings, complete: complete,
+                authorized: false)
+            return
+        }
+        guard state == .live || state == .simulation else { return }
         let previous = alertMonitor.notified
         let send = alertMonitor.record(
             alert, value: value, settings: settings, complete: complete,
-            authorized: source == .obd && notifications?.authorized == true)
+            authorized: state == .live && notifications?.authorized == true)
         if previous != alertMonitor.notified, let savedVehicle {
             savedVehicle.notifiedAlerts = alertMonitor.notified.map(\.rawValue).sorted()
             history.save()
@@ -28,7 +36,7 @@ extension VehicleSession {
             let recording = recorder.active
             let vehicle = savedVehicle
             notifications?.post(alert, message: message) { [weak self, weak recorder] accepted in
-                if !accepted, let self, self.source == .obd, self.savedVehicle === vehicle {
+                if !accepted, let self, !self.isSimulation, self.savedVehicle === vehicle {
                     self.alertMonitor.notified.remove(alert)
                     vehicle?.notifiedAlerts?.removeAll { $0 == alert.rawValue }
                     self.history.save()
@@ -51,8 +59,15 @@ extension VehicleSession {
     }
 
     var alerts: AlertSettings {
-        let psi = simulatedGenerated && state == .simulation ? 30 : savedVehicle?.coldTirePSI
+        let psi = simulatedGenerated && state == .simulation ? 30 : savedVehicle?.targetPSI
         return vehicle.profile.alerts(preferences.alerts, coldTirePSI: psi, limits: alarmLimits)
+    }
+
+    func tireTargetLabel(_ psi: Int) -> String {
+        guard units.pressure != .psi, let kPa = vehicle.profile.coldTireKPa(psi) else {
+            return "\(psi) psi"
+        }
+        return Metric.tirePressure.format(kPa, units, includingUnit: true)
     }
 
     func setLimits(_ limits: AlarmLimits, for alarm: VehicleAlert) {
@@ -66,14 +81,9 @@ extension VehicleSession {
     }
 
     func sensorState(_ alarm: VehicleAlert) -> Bool? {
-        switch alarm {
-        case .engine: diagnostics.readiness?.checkEngine
-        case .abs: warningLights?.abs
-        case .brake: warningLights?.brake
-        case .slip: warningLights?.slip
-        case .airbag: warningLights?.airbag
-        default: nil
-        }
+        guard alarm.isSensor else { return nil }
+        if alarm == .engine, let light = diagnostics.readiness?.checkEngine { return light }
+        return warningLights?[alarm]
     }
 
     var activeAlarms: [VehicleAlert] {
@@ -83,11 +93,15 @@ extension VehicleSession {
         }
     }
 
-    var activeWarnings: [VehicleWarning] { activeAlarms.map(\.sign) }
+    var activeWarnings: [VehicleWarning] {
+        let active = activeAlarms
+        // Keep the two fuel rules independent, but show only one pump on compact surfaces.
+        return active.filter { $0 != .fuel || !active.contains(.fuelLight) }.map(\.sign)
+    }
 
     func evaluateTires() {
-        guard let tires else { return }
-        let pressures = (tires.wheels ?? tires.sensors).compactMap(\.kPa)
+        guard let tires = viewingSaved ? displayedTires : tires else { return }
+        let pressures = tires.pressures
         recordAlert(.pressure, pressures.min(), complete: pressures.count >= 4)
     }
 

@@ -30,6 +30,7 @@ nonisolated struct IntegrationReport {
     var device = ""
     var lastFailure: String?
     var end: String?
+    var features: [FeatureSection]?
 
     mutating func apply(_ event: TraceEvent) {
         switch event.kind {
@@ -44,7 +45,9 @@ nonisolated struct IntegrationReport {
                 unfinished = event.name
             }
         case .failure: lastFailure = event.name
-        case .end: end = event.name
+        case .end:
+            end = event.name
+            features = event.features
         case .check:
             if let key = Check(rawValue: event.name), let passed = event.passed {
                 checks[key] = Result(passed: passed, detail: event.detail ?? "")

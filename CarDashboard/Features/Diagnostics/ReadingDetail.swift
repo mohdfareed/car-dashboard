@@ -38,7 +38,7 @@ struct ReadingDetail: View {
                 } header: {
                     SourceLabel().textCase(nil)
                 } footer: {
-                    Text("Shows the selector position. Drive can use any of the six forward gears.")
+                    Text("Shows the selector position, such as Park or Drive.")
                 }
             } else {
                 Section {
@@ -62,11 +62,11 @@ struct ReadingDetail: View {
                         }
                         .lineLimit(1)
                         .minimumScaleFactor(0.55)
-                        if let reading, reading.value != nil {
+                        if let reading, reading.value != nil, !session.viewingSaved {
                             HistoryChart(
                                 samples: reading.history, metric: metric, units: units,
                                 tint: session.preferences.color.tint, level: level)
-                        } else {
+                        } else if reading?.value == nil {
                             Text(
                                 session.state == .live && !session.supported.contains(metric)
                                     ? "This reading isn’t supported by the connected engine computer."
@@ -87,7 +87,7 @@ struct ReadingDetail: View {
                     SourceLabel().textCase(nil)
                 }
             }
-            if let samples = reading?.history, !samples.isEmpty {
+            if !session.viewingSaved, let samples = reading?.history, !samples.isEmpty {
                 Section("Last minute") {
                     let low = samples.map(\.value).min()
                     let high = samples.map(\.value).max()
@@ -126,7 +126,7 @@ struct ReadingDetail: View {
                         LabeledContent("Based on", value: session.rangeBasis.rawValue)
                     }
                     Text(session.calculationDescription(metric))
-                    if !metric.usesFuelLevel {
+                    if !session.viewingSaved && !metric.usesFuelLevel {
                         Button("Reset Trip") { confirmingReset = true }
                             .confirmationDialog(
                                 "Reset all trip measurements?", isPresented: $confirmingReset
@@ -136,7 +136,9 @@ struct ReadingDetail: View {
                     }
                 }
                 if let updated = reading?.updatedAt {
-                    LabeledContent("Last update") { Text(updated, style: .time) }
+                    LabeledContent("Last update") {
+                        Text(updated, format: .dateTime.month().day().hour().minute())
+                    }
                 }
             }
         }

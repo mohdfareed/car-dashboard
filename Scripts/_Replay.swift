@@ -42,14 +42,18 @@ private final class Tape {
     }
 
     func take(_ request: OBD.Request) throws -> String {
-        guard index < requests.count, requests[index].name == request.text else {
+        try take(named: request.text)
+    }
+
+    func take(named name: String) throws -> String {
+        guard index < requests.count, requests[index].name == name else {
             throw Missing.mismatch
         }
         let event = requests[index]
         index += 1
         guard event.kind == .response else { throw Missing.interrupted }
         // prepare() ignores the reset banner. No identification payload is replayed.
-        if request == .setup(.reset) { return "" }
+        if name == OBD.Setup.reset.rawValue { return "" }
         guard let reply = event.reply else { throw Missing.omitted }
         return reply
     }
@@ -89,8 +93,20 @@ struct Replay {
                     reader = OBDReader(exchange: tape.take)
                     try await reader.prepare()
                     result = "\(reader.parameters.count) supported measurements"
-                case "ATDPN" where tape.requests.dropFirst(start).prefix(3).last?.name == CamryCommand.tireProtocol.rawValue:
-                    result = try await reader.readTires()?.summary(psi: false)
+                // Replay the recorded payloads independently of the version's adapter settings.
+                // Never treat an old filter or baud rate as evidence for the new one.
+                case "STIFI 25,25,812AF0811C", CamryCommand.tireInit.rawValue:
+                    let startReply = try tape.take(named: command)
+                    guard CamryTires.initialized(startReply) else { throw TireScanIssue.noResponse }
+                    var commands = CamryTires.pressureCommands
+                    // Older builds started at 2162. Never advance past a missing reply.
+                    if tape.index < tape.requests.count,
+                        tape.requests[tape.index].name == CamryCommand.pressure62.rawValue
+                    {
+                        commands.removeFirst()
+                    }
+                    let scan = try await reader.tireReadings(pressureCommands: commands)
+                    result = try scan.get().summary(.kPa)
                 case "ATDPN", CamryCommand.serviceCounter.rawValue, CamryCommand.odometer.rawValue, "01A6":
                     skipped += 1
                     continue
@@ -98,10 +114,10 @@ struct Replay {
                     result = try await reader.gearSelector()?.name
                 case CamryCommand.fluid.rawValue:
                     result = try await reader.transmissionTemperature().map { "\($0) °C" }
-                case CamryCommand.brakeFilter.rawValue:
-                    result = try await reader.warningLights().map {
-                        "Warning lights active: \($0.active)"
-                    }
+                case CamryCommand.warningLights.rawValue:
+                    let reply = try tape.take(.camry(.warningLights))
+                    result = OBDReader.camryPayload(reply, ecu: 0x7B8, pid: 0x3D)
+                        .flatMap(CamrySignals.warnings).map { "Warning lights active: \($0.values.contains(true))" }
                 case "020200":
                     result = try await reader.freezeFrame()?.code
                 case "03", "07", "0A":
@@ -118,7 +134,13 @@ struct Replay {
                         continue
                     }
                     let bytes = try await reader.current(pid)
-                    if pid == 1 {
+                    if pid <= 0xC0, pid.isMultiple(of: 0x20) {
+                        // A recording can start in the middle of capability discovery.
+                        result = bytes.flatMap { page in
+                            guard page.count == 4 else { return nil }
+                            return "\(OBD.supported(page, after: pid).count) supported PIDs"
+                        }
+                    } else if pid == 1 {
                         result = bytes.flatMap(OBD.readiness).map {
                             "Engine lamp: \($0.checkEngine)"
                         }

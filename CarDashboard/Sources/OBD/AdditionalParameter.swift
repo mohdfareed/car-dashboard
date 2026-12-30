@@ -6,6 +6,10 @@ struct AdditionalParameter: Identifiable {
     let name: String
     private(set) var value: String?
 
+    var reading: ExtraReading {
+        ExtraReading(id: "obd.\(id)", name: name, value: value)
+    }
+
     init?(_ id: UInt8, bytes: [UInt8]? = nil) {
         self.id = id
         switch id {

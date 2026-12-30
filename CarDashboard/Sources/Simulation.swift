@@ -5,19 +5,22 @@ enum Drive: String, CaseIterable, Codable {
     case highway = "Highway"
     case idle = "Idle"
 
-    static let vehicle = Vehicle.camry
-    static let metrics = Metric.sensors + [.transmissionTemperature, .tirePressure, .gear]
+    static let vehicle = Vehicle.sample
+    static let metrics = Metric.sensors
+    static let capabilities = VehicleCapabilities(
+        metrics: Set(metrics), sensorAlarms: Set(VehicleAlert.sensors))
 
     static let identity = VehicleIdentity(
         computer: "Engine control module", calibrations: ["SAMPLE-01"],
         verificationNumbers: ["1234ABCD"])
 
     static let additional = [
-        AdditionalParameter(0x03, bytes: [2, 2]),
-        AdditionalParameter(0x13, bytes: [0x33]),
-        AdditionalParameter(0x1C, bytes: [1]),
-        AdditionalParameter(0x51, bytes: [1]),
-    ].compactMap { $0 }
+        ExtraReading(id: "fuelSystem", name: "Fuel system status", value: "Closed loop"),
+        ExtraReading(
+            id: "oxygen", name: "Oxygen sensor locations", value: "B1S1, B1S2, B2S1, B2S2"),
+        ExtraReading(id: "emissions", name: "Emissions standard", value: "OBD-II"),
+        ExtraReading(id: "fuel", name: "Fuel type", value: "Gasoline"),
+    ]
 
     static func tires(at date: Date, low: Bool = false) -> TireSample {
         let sensors = [low ? 162.0 : 228.0, 234, 221, 227].enumerated().map { index, pressure in
@@ -27,7 +30,12 @@ enum Drive: String, CaseIterable, Codable {
     }
 
     static func warnings(enabled: Bool) -> WarningLights {
-        WarningLights(abs: enabled, brake: false, slip: enabled, airbag: enabled)
+        // Check engine comes from the sample trouble-code scan.
+        let example: Set<VehicleAlert> = [.abs, .slip, .airbag]
+        return Dictionary(
+            uniqueKeysWithValues: VehicleAlert.sensors.filter { $0 != .engine }.map {
+                ($0, enabled && example.contains($0))
+            })
     }
 
     func readings(seconds t: Double) -> [Metric: Double] {

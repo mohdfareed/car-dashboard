@@ -1,11 +1,12 @@
 import Foundation
-import SwiftUI
 import Testing
 
 @testable import CarDashboard
 
 @MainActor
 struct VehicleAlertTests {
+    private let storage = TestStorage()
+
     private let enabled = AlertPreferences(
         notifications: [.fuel, .engine, .coolant, .pressure])
 
@@ -94,10 +95,54 @@ struct VehicleAlertTests {
         #expect(monitor.active.contains(.abs))
         #expect(!monitor.record(.abs, value: nil, settings: muted))
         #expect(monitor.active.contains(.abs))
-        for alarm in VehicleAlert.allCases {
-            #expect(UIImage(systemName: alarm.sign.symbol) != nil)
-        }
+    }
 
+    @Test func savedLightsKeepTheirOriginalKeysAndUnknownStates() throws {
+        let original = Data(#"{"abs":true,"brake":false,"airbag":false}"#.utf8)
+        var lights = try JSONDecoder().decode(WarningLights.self, from: original)
+        #expect(lights[.abs] == true && lights[.brake] == false)
+        #expect(lights[.oilPressure] == nil)
+        lights[.oilPressure] = true
+        let saved = try JSONEncoder().encode(lights)
+        #expect(try JSONDecoder().decode(WarningLights.self, from: saved) == lights)
+    }
+
+    @Test func allManualIndicatorsCanBePreviewedWithoutSendingNotifications() {
+        // Retain coverage of the 15 warnings in the US 2010 Camry manual.
+        let manual: Set<VehicleAlert> = [
+            .brake, .chargingSystem, .oilPressure, .engine, .airbag, .abs, .oilReminder,
+            .tireWarning, .washerFluid, .doorOpen, .fuelLight, .driverBelt, .passengerBelt,
+            .masterWarning, .smartKey,
+        ]
+        let session = VehicleSession(
+            defaults: storage.defaults, source: .simulation, adapter: TestAdapter())
+        defer { session.stop() }
+        session.prepareSimulation()
+        session.preferences.alerts.notifications = manual
+        let simulated = session.featureSections.flatMap(\.rows).filter { $0.status == .simulated }
+        #expect(manual.isSubset(of: session.sensorAlarms))
+        #expect(Set(session.sensorAlarms.map(\.sign.name)).isSubset(of: simulated.map(\.name)))
+        for lamp in session.sensorAlarms {
+            if lamp == .engine {
+                session.setSimulatedFault(true)
+            } else {
+                session.setSimulatedLight(lamp, enabled: true)
+            }
+            session.sampleSimulation(seconds: 1, at: .now)
+            #expect(session.activeAlarms == [lamp])
+            #expect(session.makeSnapshot(name: "Demo", at: .now)?.signs == [lamp.sign])
+            if lamp == .engine {
+                session.setSimulatedFault(false)
+            } else {
+                session.setSimulatedLight(lamp, enabled: false)
+            }
+        }
+        session.setSimulatedLight(.fuelLight, enabled: true)
+        session.simulateGeneratedAlarms(true)
+        #expect(session.activeAlarms.contains(.fuel))
+        #expect(session.activeWarnings.contains(.fuelLight))
+        #expect(!session.activeWarnings.contains(.fuel))
+        #expect(session.alertMonitor.notified.isEmpty)
     }
 
     @Test func chargingRequiresContinuousRunningSamplesOnOneSide() {
@@ -178,11 +223,8 @@ struct VehicleAlertTests {
         #expect(counter.stage(at: date) == .serviceDue)
     }
 
-    @Test func displayBandsUseVehicleLimitsAndNeverCreateNotifications() throws {
-        let suite = UUID().uuidString
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
-        let session = VehicleSession(defaults: defaults, source: .simulation)
+    @Test func displayBandsUseVehicleLimitsAndNeverCreateNotifications() {
+        let session = VehicleSession(defaults: storage.defaults, source: .simulation)
         session.prepareSimulation()
         session.sampleSimulation(seconds: 12, at: .now)
         #expect(VehicleProfile.generic.tachometerRedZone == nil)
@@ -216,21 +258,11 @@ struct VehicleAlertTests {
         #expect(session.alertMonitor.notified.isEmpty)
     }
 
-    @Test func simulationShowsMutedWarningsInBothSurfacesAndNeverPosts() throws {
-        let suite = UUID().uuidString
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        let url = FileManager.default.temporaryDirectory.appending(path: suite)
-        let session = VehicleSession(defaults: defaults, source: .simulation, snapshotURL: url)
-        defer {
-            session.stop()
-            defaults.removePersistentDomain(forName: suite)
-            for path in [
-                url, url.appendingPathExtension("preview"),
-                url.appendingPathExtension("appearance"),
-            ] {
-                try? FileManager.default.removeItem(at: path)
-            }
-        }
+    @Test func simulationShowsMutedWarningsInBothSurfacesAndNeverPosts() {
+        let url = storage.snapshotURL
+        let session = VehicleSession(
+            defaults: storage.defaults, source: .simulation, snapshotURL: url)
+        defer { session.stop() }
         session.activate()
         session.setSimulatedFault(true)
         session.simulateGeneratedAlarms(true)
@@ -243,9 +275,6 @@ struct VehicleAlertTests {
         session.sampleSimulation(seconds: 2, at: .now)
         #expect(session.activeAlarms == expected)
         #expect(session.alertMonitor.notified.isEmpty)
-        try SessionTests.capture(
-            NavigationStack { WarningLightsView() }.environment(session), name: "Alarms",
-            size: CGSize(width: 350, height: 670))
         session.suspend()
         #expect(VehicleSnapshot.forWidget(from: url)?.signs == expected.map(\.sign))
         #expect(VehicleSnapshot.forWidget(from: url)?.fuelAttention == .critical)

@@ -3,15 +3,12 @@ import SwiftUI
 struct DiagnosticsView: View {
     @Environment(VehicleSession.self) private var session
     @State private var search = ""
-    @State private var supportedOnly = true
 
     private var results: [Metric] {
         Metric.allCases.filter { metric in
             session.offers(metric)
-                && (!supportedOnly || session.state != .live || session.supported.contains(metric)
-                    || metric == .tirePressure)
                 && (search.isEmpty || metric.name.localizedCaseInsensitiveContains(search)
-                    || metric.definition.category.title(for: session.vehicle)
+                    || metric.definition.category.rawValue
                         .localizedCaseInsensitiveContains(search)
                     || metric.unit(session.units).localizedCaseInsensitiveContains(search))
         }
@@ -64,7 +61,7 @@ struct DiagnosticsView: View {
                     } header: {
                         SourceLabel().textCase(nil)
                     } footer: {
-                        if session.state == .offline {
+                        if session.state == .offline && !session.viewingSaved {
                             Text(
                                 "Connect an adapter or tap Try Simulation on the dashboard to see readings."
                             )
@@ -82,7 +79,7 @@ struct DiagnosticsView: View {
                                 WarningLightsView()
                             } label: {
                                 Label {
-                                    Text("Alarms")
+                                    Text("Warnings")
                                 } icon: {
                                     Image(systemName: "exclamationmark.triangle.fill")
                                         .foregroundStyle(
@@ -107,7 +104,7 @@ struct DiagnosticsView: View {
                 ForEach(Category.allCases, id: \.self) { category in
                     let metrics = readings.filter { $0.definition.category == category }
                     if !metrics.isEmpty {
-                        Section(category.title(for: session.vehicle)) {
+                        Section(category.rawValue) {
                             ForEach(metrics) { metric in
                                 NavigationLink {
                                     ReadingDetail(metric: metric)
@@ -138,13 +135,7 @@ struct DiagnosticsView: View {
                     ContentUnavailableView.search(text: search)
                 }
             }
-            .toolbar {
-                if session.state == .live {
-                    Menu("Filter", systemImage: "line.3.horizontal.decrease") {
-                        Toggle("Supported Only", isOn: $supportedOnly)
-                    }
-                }
-            }
+
         }
     }
 }

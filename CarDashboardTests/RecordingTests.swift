@@ -5,18 +5,14 @@ import Testing
 
 @MainActor
 struct RecordingTests {
-    private let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    private let storage = TestStorage()
 
     @Test func exportSyntheticConnection() async throws {
-        let recorder = SessionRecorder(directory: folder)
-        let suite = UUID().uuidString
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        let session = VehicleSession(defaults: defaults, recorder: recorder)
+        let recorder = SessionRecorder(directory: storage.directory)
+        let session = VehicleSession(defaults: storage.defaults, recorder: recorder)
         defer {
             session.stop()
             recorder.stop()
-            try? FileManager.default.removeItem(at: folder)
-            defaults.removePersistentDomain(forName: suite)
         }
         let vinReply = TestECU.vin(TestECU.kentucky)
         let address = UUID().uuidString
@@ -42,8 +38,8 @@ struct RecordingTests {
             case .camry(.selector): reply = "7E8 06 61 25 00 00 00 80"
             case .camry(.protocolNumber): reply = "A6"
             case .camry(.tireInit): reply = "C1 E9 8F BD"
-            case .camry(.pressure62): reply = "86 F0 2A 61 62 42 40 41 41 67"
-            case .camry(.temperature48), .camry(.temperature1A): reply = "NO DATA"
+            case .camry(.pressure15): reply = "87 F0 2A 61 15 84 80 82 82 00 1F"
+            case .camry(.temperature16): reply = "87 F0 2A 61 16 39 3C 3B 3C 00 04"
             case .camry: reply = "OK"
             default: throw ConnectionIssue.adapter
             }
@@ -67,7 +63,8 @@ struct RecordingTests {
         #expect(!text.contains("49 02"))
         #expect(!text.contains("7E8 21"))
         #expect(text.contains("7E8 03 41 0D 00"))
-        #expect(text.contains("86 F0 2A"))
+        #expect(text.contains("87 F0 2A 61 15"))
+        #expect(text.contains("87 F0 2A 61 16"))
         Attachment.record(Data(text.utf8), named: "CX-synthetic.jsonl")
     }
 
@@ -76,6 +73,7 @@ struct RecordingTests {
         for request: OBD.Request in [
             .information(.vin), .information(.computer), .information(.calibration),
             .current(13), .camry(.selector), .setup(.reset), .camry(.pressure62),
+            .camry(.pressure15), .camry(.temperature16),
         ] {
             #expect(request.recordableReply(vin) == nil)
             #expect(request.recordableReply(TestECU.kentucky) == nil)
@@ -87,11 +85,10 @@ struct RecordingTests {
     }
 
     @Test func optInRotationAndRecovery() throws {
-        defer { try? FileManager.default.removeItem(at: folder) }
-        let recorder = SessionRecorder(directory: folder)
+        let recorder = SessionRecorder(directory: storage.directory)
         recorder.sent(.current(13))
         recorder.received("7E8 03 41 0D 00", fragments: 1)
-        #expect(!FileManager.default.fileExists(atPath: folder.path))
+        #expect(!FileManager.default.fileExists(atPath: storage.directory.path))
         for _ in 0..<7 {
             recorder.start()
             recorder.failed(.pairing)

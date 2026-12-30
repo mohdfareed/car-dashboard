@@ -27,9 +27,7 @@ struct Dashboard: View {
     var body: some View {
         VStack(spacing: 0) {
             header
-            if session.state == .offline || session.state == .connecting
-                || session.state == .detecting
-            {
+            if !session.hasDashboard {
                 ContentUnavailableView {
                     Label(session.connectionTitle, systemImage: "car.side.fill")
                 } description: {
@@ -208,11 +206,19 @@ struct SourceLabel: View {
                         ? Color.green : session.source == .simulation ? .accentColor : .secondary
                 )
                 .frame(width: 7, height: 7)
-            Text(session.adapter.scanning ? "Searching" : session.state.rawValue)
-                .font(.subheadline.weight(.medium))
-                .foregroundStyle(session.state == .simulation ? Color.accentColor : .secondary)
-                .lineLimit(1)
+            if let date = session.lastSeen {
+                Text(
+                    "Last seen \(Text(.currentDate, format: .reference(to: date, maxFieldCount: 1)))"
+                )
+                .accessibilityIdentifier("lastSeen")
+            } else {
+                Text(session.adapter.scanning ? "Searching" : session.state.rawValue)
+            }
         }
+        .font(.subheadline.weight(.medium))
+        .foregroundStyle(session.state == .simulation ? Color.accentColor : .secondary)
+        .lineLimit(1)
+        .minimumScaleFactor(0.8)
         .accessibilityElement(children: .combine)
     }
 }

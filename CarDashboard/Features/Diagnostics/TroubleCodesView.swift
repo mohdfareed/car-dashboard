@@ -11,7 +11,9 @@ struct TroubleCodesView: View {
                     "Check engine light",
                     value: report.readiness.map { $0.checkEngine ? "On" : "Off" } ?? "—")
                 if let time = report.scannedAt {
-                    LabeledContent("Last scan") { Text(time, style: .time) }
+                    LabeledContent("Last scan") {
+                        Text(time, format: .dateTime.month().day().hour().minute())
+                    }
                 }
                 Button {
                     session.refreshDiagnostics()

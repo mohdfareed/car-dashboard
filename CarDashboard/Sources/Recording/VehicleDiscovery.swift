@@ -1,19 +1,23 @@
 import Foundation
 
 enum DiscoveryStep: String, CaseIterable, Identifiable {
-    case connection, engine, indicators, odometer, service, tires
+    case connection, engine, indicators, odometer, service, fuelGauge, tires, oilTemperature
+    case clusterSwitches, bodySwitches
     case doors, headlights, hazards, climate, electrical
     case drive, returnToPark
 
     var id: Self { self }
-    var signal: ComparisonSignal? { ComparisonSignal(rawValue: rawValue) }
     var title: String {
         switch self {
         case .connection: "Connect the adapter"
         case .engine: "Start the engine"
         case .indicators: "Compare dashboard lights"
-        case .odometer: "Check the odometer"
-        case .service: "Check the oil counter"
+        case .clusterSwitches: "Instrument switches"
+        case .bodySwitches: "Door and belt switches"
+        case .odometer: "Odometer"
+        case .oilTemperature: "Oil temperature probe"
+        case .service: "Oil change counter"
+        case .fuelGauge: "Compare the fuel gauge"
         case .tires: "Read tire pressures"
         case .doors: "Driver’s door"
         case .headlights: "Headlights"
@@ -25,67 +29,39 @@ enum DiscoveryStep: String, CaseIterable, Identifiable {
         }
     }
 
-    var startingPosition: String {
-        switch self {
-        case .doors: "Start with the driver’s door closed."
-        case .headlights: "Start with the headlights off if safe."
-        case .hazards: "Start with the hazards off."
-        case .climate: "Leave the current temperature setting as it is."
-        case .electrical: "Start with the engine running and the fan low."
-        default: ""
-        }
-    }
-
-    var action: String? {
-        switch self {
-        case .doors: "Open the driver’s door if safe."
-        case .headlights: "Turn on the low beams."
-        case .hazards: "Turn on the hazards."
-        case .climate: "Change the cabin temperature setting."
-        case .electrical: "Turn the cabin fan to high and wait a few seconds."
-        default: nil
-        }
-    }
 }
 
 /// The recorder owns this state so the guide survives navigation, not a new recording.
 @Observable
 final class VehicleDiscovery {
     enum Phase { case baseline, changed, restored }
+    var startOnConnection = false
+    var pending: [DiscoveryStep] = []
     let visit: DiscoveryVisit
     var step = DiscoveryStep.connection
     var waiting = false
-    var driving = false
-    var moved = false
-    var message: String?
     private(set) var phase = Phase.baseline
     private var baseline: [UInt8]?
     private var changed: [UInt8]?
-    var firstOdometer: OdometerReadings?
-    var comparedOdometer: OdometerReadings?
 
     init(visit: DiscoveryVisit) { self.visit = visit }
 
     func select(_ step: DiscoveryStep) {
         interrupt()
         self.step = step
-        comparedOdometer = nil
-        driving = false
-        message = nil
+    }
+
+    func cancelChecks() {
+        startOnConnection = false
+        resetConnection()
     }
 
     func resetConnection() {
+        pending.removeAll()
         interrupt()
-        firstOdometer = nil
-        comparedOdometer = nil
-        driving = false
-        moved = false
     }
 
-    func interrupt() {
-        if waiting || phase != .baseline {
-            message = "Capture interrupted. Restore the original setting and try again in Park."
-        }
+    private func interrupt() {
         waiting = false
         phase = .baseline
         baseline = nil
@@ -95,8 +71,6 @@ final class VehicleDiscovery {
     func finish(_ detail: String, success: Bool, recorder: SessionRecorder) {
         guard recorder.discovery === self else { return }
         interrupt()
-        message = detail
-        driving = false
         recorder.checkpoint(step, detail, passed: success)
     }
 
@@ -137,23 +111,4 @@ final class VehicleDiscovery {
         }
     }
 
-    func captureVoltage(_ voltage: Double?, recorder: SessionRecorder) {
-        guard let voltage, voltage.isFinite else {
-            finish(
-                "No module voltage. Restore the fan setting.", success: false, recorder: recorder)
-            return
-        }
-        waiting = false
-        let reading = String(format: "%.2f V", voltage)
-        switch phase {
-        case .baseline:
-            phase = .changed
-            recorder.checkpoint(step, "Baseline · \(reading)")
-        case .changed:
-            phase = .restored
-            recorder.checkpoint(step, "Fan on high · \(reading)")
-        case .restored:
-            finish("Fan restored · \(reading)", success: true, recorder: recorder)
-        }
-    }
 }

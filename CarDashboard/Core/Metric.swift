@@ -8,9 +8,6 @@ enum Category: String, CaseIterable {
     case fuel = "Fuel"
     case exhaust = "Emissions"
 
-    func title(for vehicle: Vehicle) -> String {
-        self == .vehicle ? vehicle.profile.manufacturer ?? rawValue : rawValue
-    }
 }
 
 enum Metric: String, CaseIterable, Identifiable, Codable {
@@ -19,8 +16,7 @@ enum Metric: String, CaseIterable, Identifiable, Codable {
     static let calculated: [Metric] = [
         .estimatedRange, .fuelRemaining, .fillCost, .tripDistance, .tripFuel, .tripCost, .economy,
     ]
-    static let sensors = allCases.filter { !$0.isCalculated && !$0.isVehicleSpecific }
-    var isVehicleSpecific: Bool { definition.category == .vehicle }
+    static let sensors = allCases.filter { !$0.isCalculated }
     var isCalculated: Bool { Self.calculated.contains(self) }
     var usesFuelPrice: Bool { self == .fillCost || self == .tripCost }
     var usesFuelLevel: Bool {
@@ -140,7 +136,8 @@ enum Metric: String, CaseIterable, Identifiable, Codable {
         case "km/h" where units.distance == .miles: "mph"
         case "km" where units.distance == .miles: "mi"
         case "°C" where units.temperature == .fahrenheit: "°F"
-        case "kPa" where units.usesPSI: "psi"
+        case "kPa": units.pressure.rawValue
+        case "Pa" where units.pressureOverride != nil: units.pressure.rawValue
         case "L/h" where units.system == .us: "gal/h"
         case "L" where units.system == .us: "gal"
         case "L/100 km" where units.system == .us: "mpg"
@@ -149,10 +146,13 @@ enum Metric: String, CaseIterable, Identifiable, Codable {
     }
 
     func convert(_ value: Double, _ units: DisplayUnits) -> Double {
-        switch unit(units) {
+        if definition.unit == "kPa" { return units.pressure.convert(kPa: value) }
+        if definition.unit == "Pa", let override = units.pressureOverride {
+            return override.convert(kPa: value / 1000)
+        }
+        return switch unit(units) {
         case "mph", "mi": value / 1.609344
         case "°F": value * 1.8 + 32
-        case "psi": value * 0.14503774
         case "gal/h", "gal": value / units.litersPerFuelUnit
         case "mpg": value > 0 ? 100 * units.litersPerFuelUnit / (value * 1.609344) : 0
         default: value
@@ -172,7 +172,13 @@ enum Metric: String, CaseIterable, Identifiable, Codable {
                 .currency(code: units.fuelCurrency ?? Locale.current.currency?.identifier ?? "USD")
                     .precision(.fractionLength(definition.decimals)))
         }
-        let places = definition.unit == "kPa" && units.usesPSI ? 1 : definition.decimals
+        let places =
+            switch unit(units) {
+            case "bar": definition.unit == "Pa" ? 4 : 2
+            case "psi": definition.unit == "Pa" ? 3 : 1
+            case "kPa" where definition.unit == "Pa": 2
+            default: definition.decimals
+            }
         let number = convert(value, units).formatted(
             .number.grouping(.never).precision(.fractionLength(places)))
         guard includingUnit, !unit(units).isEmpty else { return number }

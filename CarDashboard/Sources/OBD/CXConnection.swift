@@ -75,14 +75,18 @@ final class CXConnection: NSObject, OBDAdapter, CBCentralManagerDelegate, CBPeri
     }
 
     func close() {
-        deadline?.cancel()
         stopScanning()
-        selected?.delegate = nil
         if let central, central.state == .poweredOn, let selected, selected.state != .disconnected {
             central.cancelPeripheralConnection(selected)
         }
         central?.delegate = nil
         central = nil
+        resetPeripheral()
+    }
+
+    private func resetPeripheral() {
+        deadline?.cancel()
+        selected?.delegate = nil
         selected = nil
         output = nil
         peripherals.removeAll()
@@ -158,6 +162,7 @@ final class CXConnection: NSObject, OBDAdapter, CBCentralManagerDelegate, CBPeri
         switch central.state {
         case .poweredOn:
             guard scanning else { return }
+            onEvent?(.radioPower(true))
             if let selected {
                 if selected.state == .connected { prepare(selected) }
                 if selected.state == .disconnected { central.connect(selected) }
@@ -176,7 +181,12 @@ final class CXConnection: NSObject, OBDAdapter, CBCentralManagerDelegate, CBPeri
             recorder?.log(.bluetooth, "Scanning")
             central.scanForPeripherals(withServices: preferred == nil ? nil : [Self.service])
         case .unauthorized: fail(.unauthorized)
-        case .poweredOff: fail(.poweredOff)
+        case .poweredOff:
+            // Retain the manager so iOS can resume the pending connection when
+            // Bluetooth comes back. No timer or repeated scan while the radio is off.
+            resetPeripheral()
+            scanning = true
+            onEvent?(.radioPower(false))
         case .unsupported: fail(.unavailable)
         case .resetting: fail(.interrupted)
         case .unknown: break
@@ -274,6 +284,7 @@ final class CXConnection: NSObject, OBDAdapter, CBCentralManagerDelegate, CBPeri
 
     private func ready(_ peripheral: CBPeripheral) {
         deadline?.cancel()
+        preferred = peripheral.identifier
         recorder?.check(.bluetooth, true, "CX ready")
         onEvent?(.ready(peripheral.identifier))
     }
@@ -282,7 +293,7 @@ final class CXConnection: NSObject, OBDAdapter, CBCentralManagerDelegate, CBPeri
         _ peripheral: CBPeripheral, didWriteValueFor characteristic: CBCharacteristic, error: Error?
     ) {
         guard peripheral === selected, characteristic === output, pending != nil else { return }
-        guard error == nil else { return fail(.adapter, error: error) }
+        guard error == nil else { return fail(.interrupted, error: error) }
         if let reply = buffer.acknowledge() { finish(reply) }
     }
 
@@ -299,7 +310,7 @@ final class CXConnection: NSObject, OBDAdapter, CBCentralManagerDelegate, CBPeri
         do {
             if let reply = try buffer.append(data) { finish(reply) }
         } catch {
-            fail(.adapter)
+            fail(error)
         }
     }
 
@@ -331,10 +342,10 @@ struct ReplyBuffer {
         return reply
     }
 
-    mutating func append(_ fragment: Data) throws -> String? {
+    mutating func append(_ fragment: Data) throws(ConnectionIssue) -> String? {
         fragments += 1
         data.append(fragment)
-        guard data.count <= 8192 else { throw ConnectionIssue.adapter }
+        guard data.count <= 8192 else { throw .oversizedReply }
         return reply
     }
 

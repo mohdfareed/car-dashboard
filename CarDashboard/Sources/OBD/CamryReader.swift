@@ -8,12 +8,24 @@ extension VehicleRequests {
             engineID: 0x7E8,
             selector: { try await $0.gearSelector() },
             fluid: { try await $0.transmissionTemperature() },
-            lights: { try await $0.warningLights() })
+            lights: { try await $0.warningLights() }, lampSignals: CamrySignals.lamps)
+        requests.clusterSwitches = { try await $0.camryClusterSwitches(while: $1) }
         requests.serviceMiles = { try await $0.camryServiceMiles(while: $1) }
+        requests.fuelLevel = { reader in
+            let input = try await reader.camryFuelInput { !Task.isCancelled }
+            return input.flatMap {
+                CamrySignals.fuelPercent($0, tankLiters: Vehicle.camry.tankLiters)
+            }
+        }
+        requests.oilCandidate = { try await $0.camryOilCandidate() }
         if features.contains(.stnKLine) {
             requests.tires = { try await $0.readTires() }
         }
         if features.contains(.stnMonitor) {
+            requests.bodySwitches = { reader, active in
+                try await reader.comparisonFrame(.doors, while: active).flatMap(
+                    CamrySignals.bodySwitches)
+            }
             requests.comparison = { try await $0.comparisonFrame($1, while: $2) }
             requests.odometer = { try await $0.camryOdometer(while: $1) }
         }
@@ -24,12 +36,15 @@ extension VehicleRequests {
 // Closed list of CX settings and read-only requests. STPX scopes a CAN header to one request.
 enum CamryCommand: String {
     case selector = "STPX H:7E0,D:2125"
+    case oilCandidate = "STPX H:7E0,D:2151"
     case fluid = "STPX H:7E1,D:2182"
     case brakeFilter = "ATCRA7B8"
     case warningLights = "STPX H:7B0,D:213D"
-    case automaticFilter = "ATCRA"
+    case diagnosticFilter = "ATCRA7EX"
 
-    case serviceFilter = "ATCRA7C8"
+    case clusterFilter = "ATCRA7C8"
+    case clusterSwitches = "STPX H:7C0,D:2112"
+    case fuelInput = "STPX H:7C0,D:2129"
     case serviceCounter = "STPX H:7C0,D:2141"
     case doorFilter = "ATCRA620"
     case doorPass = "STFPA 620,7FF"
@@ -48,13 +63,19 @@ enum CamryCommand: String {
     case defaultFilters = "ATAR"
 
     case protocolNumber = "ATDPN"
+    case stnProtocolNumber = "STPR"
     case closeProtocol = "STPC"
     case tireProtocol = "STP25"
     case disableKeepAlive = "ATSW00"
+    case tireBaud = "STPBR 9600"
     case tester = "ATTAF0"
     case tireHeader = "ATSH822AF0"
-    // KWP2000 StartCommunication to the pressure ECU at 2A, including the check byte.
-    case tireInit = "STIFI 25,25,812AF0811C"
+    case tireSpacing = "STIP4 4"
+    // Toyota K-line timing, 35 ms low and 15 ms high. StartCommunication to ECU 2A.
+    // https://priuschat.com/threads/obdii-codes.73944/page-2
+    case tireInit = "STIFI 35,15,812AF0811C"
+    case pressure15 = "2115"
+    case temperature16 = "2116"
     case pressure62 = "2162"
     case pressure38 = "2138"
     case pressure8A = "218A"
@@ -76,6 +97,10 @@ extension OBDReader {
     private func response(_ command: CamryCommand, ecu: UInt16, pid: UInt8) async throws -> [UInt8]?
     {
         let reply = try await send(command)
+        return Self.camryPayload(reply, ecu: ecu, pid: pid)
+    }
+
+    static func camryPayload(_ reply: String, ecu: UInt16, pid: UInt8) -> [UInt8]? {
         guard let data = OBD.messages(reply, from: ecu)[ecu], data.starts(with: [0x61, pid]) else {
             return nil
         }
@@ -90,18 +115,63 @@ extension OBDReader {
         try await response(.fluid, ecu: 0x7E9, pid: 0x82).flatMap(CamrySignals.fluidTemperature)
     }
 
+    // Bare ATCRA re-enables automatic filtering on the next protocol selection.
+    // Narrow reception immediately, even if the module gave no usable reply.
+    private func filteredResponse(
+        _ command: CamryCommand, filter: CamryCommand, ecu: UInt16, pid: UInt8,
+        while active: () -> Bool = { true }
+    ) async throws -> [UInt8]? {
+        guard active(), try await send(filter) == "OK" else { return nil }
+        let data = active() ? try await response(command, ecu: ecu, pid: pid) : nil
+        guard try await send(.diagnosticFilter) == "OK" else {
+            throw ConnectionIssue.filterRestore
+        }
+        return data
+    }
+
     func warningLights() async throws -> WarningLights? {
-        guard try await send(.brakeFilter) == "OK" else { return nil }
-        let data = try await response(.warningLights, ecu: 0x7B8, pid: 0x3D)
-        guard try await send(.automaticFilter) == "OK" else { throw ConnectionIssue.adapter }
+        let data = try await filteredResponse(
+            .warningLights, filter: .brakeFilter, ecu: 0x7B8, pid: 0x3D)
         return data.flatMap(CamrySignals.warnings)
     }
 
+    func camryClusterSwitches(while active: () -> Bool) async throws -> IndicatorProbe? {
+        let data = try await filteredResponse(
+            .clusterSwitches, filter: .clusterFilter, ecu: 0x7C8, pid: 0x12, while: active)
+        return data.flatMap(CamrySignals.clusterSwitches)
+    }
+
     func camryServiceMiles(while active: () -> Bool = { true }) async throws -> Int? {
-        guard active(), try await send(.serviceFilter) == "OK" else { return nil }
-        let data = active() ? try await response(.serviceCounter, ecu: 0x7C8, pid: 0x41) : nil
-        guard try await send(.automaticFilter) == "OK" else { throw ConnectionIssue.adapter }
+        let data = try await filteredResponse(
+            .serviceCounter, filter: .clusterFilter, ecu: 0x7C8, pid: 0x41, while: active)
         return data.flatMap(CamrySignals.serviceMiles)
+    }
+
+    // OBDb 7C0.7C8.2129. The cluster's input scale varies by model.
+    func camryFuelInput(while active: () -> Bool) async throws -> UInt8? {
+        guard
+            let data = try await filteredResponse(
+                .fuelInput, filter: .clusterFilter, ecu: 0x7C8, pid: 0x29, while: active),
+            data.count == 1, data[0] != 0xFF
+        else { return nil }
+        return data[0]
+    }
+
+    // OBDb CAMRY_EOT_V3, byte 9. Not verified for the 2010 V6.
+    func camryOilCandidate() async throws -> Double? {
+        guard let data = try await response(.oilCandidate, ecu: 0x7E8, pid: 0x51),
+            data.indices.contains(9), data[9] != 0, data[9] != 0xFF
+        else { return nil }
+        return Double(data[9]) - 40
+    }
+
+    // The ELM protocol number can be unknown after restoring CAN with STP33.
+    // Check the CX's native preset before switching buses a second time.
+    private func isDiagnosticCAN() async throws -> Bool {
+        let mode = try await send(.protocolNumber)
+        if mode == "6" || mode == "A6" { return true }
+        if !mode.isEmpty, mode.count <= 2, mode.allSatisfy(\.isHexDigit) { return false }
+        return try await send(.stnProtocolNumber) == "33"
     }
 
     func camryOdometer(while active: () -> Bool) async throws -> OdometerReadings? {
@@ -151,8 +221,7 @@ extension OBDReader {
         async throws -> String?
     {
         guard active() else { return nil }
-        let mode = try await send(.protocolNumber)
-        guard mode == "6" || mode == "A6", active() else { return nil }
+        guard try await isDiagnosticCAN(), active() else { return nil }
         guard try await send(.closeProtocol) == "OK" else { return nil }
         var result: String?
         for command in [CamryCommand.rawCAN, .silent, filter, pass, .monitor] {
@@ -165,7 +234,7 @@ extension OBDReader {
             }
         }
         for command in [CamryCommand.closeProtocol, .defaultFilters, .canProtocol, .broadcast] {
-            guard try await send(command) == "OK" else { throw ConnectionIssue.adapter }
+            guard try await send(command) == "OK" else { throw ConnectionIssue.filterRestore }
         }
         return result
     }
@@ -193,34 +262,48 @@ extension OBDReader {
     }
 
     // The US XV40 uses a separate K-line. Never interleave these reads with CAN requests.
-    func readTires() async throws -> TireSample? {
-        let active = try await send(.protocolNumber)
-        guard active == "A6" || active == "6" else { return nil }
-        guard try await send(.closeProtocol) == "OK" else { return nil }
-        let sample = try await tireSession()
+    func readTires() async throws -> TireScanResult {
+        guard try await isDiagnosticCAN(), try await send(.closeProtocol) == "OK" else {
+            return .failure(.setup)
+        }
+        let result = try await tireSession()
         // Even a NO DATA response requires restoring CAN. A transport failure terminates
         // the entire session, so the next connection starts with the normal ATZ reset.
         for command: CamryCommand in [.closeProtocol, .standardTester, .canProtocol, .broadcast] {
-            guard try await send(command) == "OK" else { throw ConnectionIssue.adapter }
+            guard try await send(command) == "OK" else { throw ConnectionIssue.filterRestore }
         }
-        return sample
+        return result
     }
 
-    private func tireSession() async throws -> TireSample? {
+    private func tireSession() async throws -> TireScanResult {
         // Don't leave the CX sending K-line keep-alives if Bluetooth drops mid-scan.
-        for command: CamryCommand in [.tireProtocol, .disableKeepAlive, .tester, .tireHeader] {
-            guard try await send(command) == "OK" else { return nil }
+        for command: CamryCommand in [
+            .tireProtocol, .disableKeepAlive, .tireBaud, .tester, .tireHeader, .tireSpacing,
+        ] {
+            guard try await send(command) == "OK" else { return .failure(.setup) }
         }
-        let start = try await send(.tireInit)
-        guard CamryTires.initialized(start) else { return nil }
-        for command: CamryCommand in [.pressure62, .pressure38, .pressure8A] {
+        guard CamryTires.initialized(try await send(.tireInit)) else {
+            return .failure(.noResponse)
+        }
+        // Allow the tire module to settle once, before the first data request.
+        try await Task.sleep(for: .milliseconds(300))
+        return try await tireReadings()
+    }
+
+    func tireReadings(pressureCommands: [CamryCommand] = CamryTires.pressureCommands) async throws
+        -> TireScanResult
+    {
+        for command in pressureCommands {
             let response = try await send(command)
             guard let pressures = CamryTires.decode(response, command: command),
                 pressures.contains(where: { $0 != nil })
             else { continue }
             let date = Date.now
             var temperatures = [Double?](repeating: nil, count: pressures.count)
-            for request: CamryCommand in [.temperature48, .temperature1A] {
+            // On the 15/16 module, 1A reports warning thresholds, not temperatures.
+            let requests: [CamryCommand] =
+                command == .pressure15 ? [.temperature16] : [.temperature48, .temperature1A]
+            for request in requests {
                 let reply = try await send(request)
                 if let values = CamryTires.decode(reply, command: request),
                     values.count == pressures.count, values.contains(where: { $0 != nil })
@@ -229,18 +312,30 @@ extension OBDReader {
                     break
                 }
             }
-            let sensors = pressures.indices.map {
+            var sensors = pressures.indices.map {
                 TireSample.Sensor(id: $0 + 1, kPa: pressures[$0], celsius: temperatures[$0])
             }
-            return TireSample(date: date, sensors: sensors)
+            // The module sends a fifth slot even when only four sensors report.
+            if command == .pressure15, sensors.count == 5, pressures[4] == nil,
+                temperatures[4] == nil
+            {
+                sensors.removeLast()
+            }
+            return .success(TireSample(date: date, sensors: sensors))
         }
-        return nil
+        return .failure(.noPressures)
     }
 }
 
-// ScanGauge Toyota TPMS Method 1 for 2007–2011 Camry. The later CAN layout is different.
+// Toyota K-line 15/16 and ScanGauge Method 1. The later CAN layout is different.
+// https://priuschat.com/threads/obdii-codes.73944/
+// https://priuschat.com/threads/tpms-summary-thread.26135/page-3
 // https://www.scangauge.com/toyota-tpms/
 enum CamryTires {
+    nonisolated static let pressureCommands: [CamryCommand] = [
+        .pressure15, .pressure62, .pressure38, .pressure8A,
+    ]
+
     // STIFI can print just the start response. With ATH1 also accept a complete KWP frame.
     static func initialized(_ reply: String) -> Bool {
         let hex = reply.filter { !$0.isWhitespace }
@@ -273,10 +368,10 @@ enum CamryTires {
                 let x = Double(byte)
                 switch command {
                 case .pressure62: return x >= 20 ? x * 5 - 100 : nil
-                case .pressure38: return x >= 40 ? x * 2.5 - 100 : nil
+                case .pressure15, .pressure38: return x >= 40 ? x * 2.5 - 100 : nil
                 case .pressure8A: return x * 0.1975 * 6.894757
                 case .temperature48: return x * 3 - 40
-                case .temperature1A: return x - 40
+                case .temperature16, .temperature1A: return x - 40
                 default: return nil
                 }
             }

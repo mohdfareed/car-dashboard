@@ -48,7 +48,8 @@ extension VehicleSession {
         }
         return OilReminder(
             changed: savedVehicle?.oilChangedAt, months: savedVehicle?.oilIntervalMonths,
-            counterMiles: canUseServiceCounter && savedVehicle?.usesOilCounter == true
+            counterMiles: (viewingSaved || canUseServiceCounter)
+                && savedVehicle?.usesOilCounter == true
                 ? serviceCounterMiles : nil,
             interval: vehicle.profile.oilReminderMiles)
     }
@@ -69,7 +70,7 @@ extension VehicleSession {
         if state == .simulation, saved == nil {
             simulatedOilChange = date
         } else {
-            guard state == .live, let saved, saved === savedVehicle else { return }
+            guard !isSimulation, let saved, saved === savedVehicle else { return }
             saved.oilChangedAt = date
             saved.oilIntervalMonths = months
             history.save()
@@ -80,7 +81,7 @@ extension VehicleSession {
 
     var canUseServiceCounter: Bool {
         state == .live && savedVehicle != nil && identity.vin?.vehicle == vehicle
-            && vehiclePolling?.requests.serviceMiles != nil
+            && capabilities.serviceCounter
             && vehicle.profile.oilReminderMiles != nil
     }
 
@@ -94,7 +95,7 @@ extension VehicleSession {
     }
 
     func removeOilReminder(for saved: SavedVehicle) {
-        guard state == .live, saved === savedVehicle else { return }
+        guard !isSimulation, saved === savedVehicle else { return }
         saved.oilChangedAt = nil
         saved.oilIntervalMonths = nil
         history.save()

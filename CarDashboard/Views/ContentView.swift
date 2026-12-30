@@ -14,7 +14,7 @@ struct ContentView: View {
             {
                 Dashboard()
             }
-            Tab("Diagnostics", systemImage: "list.bullet.rectangle", value: Page.diagnostics) {
+            Tab("Diagnostics", systemImage: "waveform.path.ecg", value: Page.diagnostics) {
                 DiagnosticsView()
             }
             Tab("Settings", systemImage: "gearshape", value: Page.settings) {

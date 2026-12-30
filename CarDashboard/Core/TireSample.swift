@@ -1,5 +1,14 @@
 import Foundation
 
+// A tire scan can fail while the adapter and engine connection remain healthy.
+enum TireScanIssue: String, Error {
+    case setup = "The adapter couldn’t start a tire scan."
+    case noResponse = "The tire pressure module didn’t respond."
+    case noPressures = "The module responded without usable tire pressures."
+}
+
+typealias TireScanResult = Result<TireSample, TireScanIssue>
+
 /// Slots are the ECU's numbered readings, never sensor serial numbers or inferred wheel positions.
 struct TireSample: Codable, Equatable {
     struct Sensor: Codable, Equatable, Identifiable {
@@ -7,9 +16,10 @@ struct TireSample: Codable, Equatable {
         let kPa: Double?
         let celsius: Double?
 
-        func pressure(psi: Bool) -> String {
+        func pressure(_ unit: PressureUnit) -> String {
             guard let kPa else { return "—" }
-            return (psi ? kPa / 6.894757 : kPa).formatted(.number.precision(.fractionLength(0)))
+            return unit.convert(kPa: kPa).formatted(
+                .number.precision(.fractionLength(unit == .bar ? 2 : 0)))
         }
 
         func temperature(_ unit: TemperatureUnit) -> String? {
@@ -31,6 +41,8 @@ struct TireSample: Codable, Equatable {
         return wheels.count == 4 ? wheels : nil
     }
 
+    var pressures: [Double] { (wheels ?? sensors).compactMap(\.kPa) }
+
     func lowPressureMessage(below limit: Double, units: DisplayUnits) -> String {
         let mapped = wheels
         return (mapped ?? sensors).enumerated().compactMap { index, sensor -> String? in
@@ -40,32 +52,37 @@ struct TireSample: Codable, Equatable {
         }.joined(separator: ", ")
     }
 
-    func summary(psi: Bool) -> String {
+    func summary(_ unit: PressureUnit) -> String {
         let readings = wheels ?? sensors
         return readings.enumerated().map { index, sensor in
             let label = wheels == nil ? "Sensor \(sensor.id)" : Self.corners[index]
             let value =
                 sensor.kPa == nil
-                ? "Unavailable" : sensor.pressure(psi: psi) + (psi ? " psi" : " kPa")
+                ? "Unavailable" : sensor.pressure(unit) + " " + unit.rawValue
             return "\(label) \(value)"
         }.joined(separator: ", ")
     }
 }
 
-/// One attempt per stop in Park. Only measured motion arms the next automatic scan.
+/// The module can answer before the tire sensors have reported after ignition.
 struct ParkedScan {
     private(set) var pending = true
     private var nextCheck = Date.distantPast
+    private var isRetry = false
 
-    mutating func checkSelector(speed: Double, at date: Date) -> Bool {
-        if speed > 0 {
-            pending = true
-            nextCheck = .distantPast
-        }
-        guard speed == 0, pending, date >= nextCheck else { return false }
+    mutating func checkSelector(speed: Double, at date: Date, running: Bool = false) -> Bool {
+        if speed > 0 { self = ParkedScan() }
+        guard speed == 0, pending, date >= nextCheck, !isRetry || running else { return false }
         nextCheck = date.addingTimeInterval(4)
         return true
     }
 
     mutating func started() { pending = false }
+
+    mutating func incomplete(at date: Date) {
+        guard !pending, !isRetry else { return }
+        pending = true
+        isRetry = true
+        nextCheck = date.addingTimeInterval(60)
+    }
 }

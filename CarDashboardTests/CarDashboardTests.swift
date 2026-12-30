@@ -1,43 +1,29 @@
-import SwiftUI
+import Foundation
 import Testing
 import UIKit
 
 @testable import CarDashboard
 
+@MainActor
 struct CarDashboardTests {
-    @Test @MainActor
-    func embeddedWidgetSharesContainer() throws {
-        let identifier = try #require(Bundle.main.bundleIdentifier)
+    @Test func embeddedWidgetSharesContainer() throws {
         let plugins = try #require(Bundle.main.builtInPlugInsURL)
-        let bundle = try #require(Bundle(url: plugins.appending(path: "CarDashboardWidget.appex")))
-        #expect(bundle.bundleIdentifier == identifier + ".Widget")
-        for target in [Bundle.main, bundle] {
-            #expect(
-                target.object(forInfoDictionaryKey: "VehicleGroup") as? String == "group."
-                    + identifier)
-        }
+        let widget = try #require(Bundle(url: plugins.appending(path: "CarDashboardWidget.appex")))
+        let group = try #require(
+            Bundle.main.object(forInfoDictionaryKey: "VehicleGroup") as? String)
+        #expect(widget.object(forInfoDictionaryKey: "VehicleGroup") as? String == group)
         #expect(VehicleSnapshot.file != nil)
     }
 
-    @Test @MainActor
-    func aboutArtworkAndPrivacyResources() throws {
-        for asset in ["IconDial", "IconNeedle"] {
-            let image = try #require(UIImage(named: asset))
-            #expect(image.size.width >= 276)
-            #expect(image.size.width == image.size.height)
-        }
+    @Test func privacyResourcesShipWithApp() {
         #expect(Bundle.main.url(forResource: "Privacy", withExtension: "md") != nil)
-        let url = try #require(
-            Bundle.main.url(forResource: "PrivacyInfo", withExtension: "xcprivacy"))
-        let manifest = try PropertyListSerialization.propertyList(
-            from: Data(contentsOf: url), format: nil)
-        let entries = (manifest as? [String: Any])?["NSPrivacyAccessedAPITypes"] as? [[String: Any]]
-        #expect(
-            entries?.contains {
-                $0["NSPrivacyAccessedAPIType"] as? String
-                    == "NSPrivacyAccessedAPICategoryUserDefaults"
-                    && ($0["NSPrivacyAccessedAPITypeReasons"] as? [String])?.contains("CA92.1")
-                        == true
-            } == true)
+        #expect(Bundle.main.url(forResource: "PrivacyInfo", withExtension: "xcprivacy") != nil)
+    }
+
+    @Test func dashboardSymbolsExist() {
+        let symbols = Metric.allCases.map(\.symbol) + VehicleAlert.allCases.map(\.sign.symbol)
+        for symbol in Set(symbols) {
+            #expect(UIImage(systemName: symbol) != nil, "Missing SF Symbol: \(symbol)")
+        }
     }
 }

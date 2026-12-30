@@ -68,14 +68,18 @@ struct AlertSettings {
     }
 }
 
-enum VehicleAlert: String, CaseIterable, Codable, Identifiable {
-    case engine, abs, brake, slip, airbag
+// Raw values are also keys in a car's saved indicator readings.
+enum VehicleAlert: String, CaseIterable, Codable, CodingKeyRepresentable, Identifiable {
+    case engine, abs, brake, slip, airbag, skidBuzzer, electronicBrake
+    case chargingSystem, oilPressure, oilReminder, tireWarning, washerFluid, doorOpen
+    case fuelLight, driverBelt, passengerBelt, masterWarning, smartKey
+
     case fuel, pressure, coolant, voltage, transmission, oil
     case serviceSoon, serviceDue
 
     var id: Self { self }
-    static let lamps: [Self] = [.abs, .brake, .slip, .airbag]
-    var isSensor: Bool { self == .engine || Self.lamps.contains(self) }
+    static let sensors = allCases.filter(\.isSensor)
+    var isSensor: Bool { metric == nil && !isMaintenance }
     var isMaintenance: Bool { self == .serviceSoon || self == .serviceDue }
 
     var sign: VehicleWarning {
@@ -85,13 +89,28 @@ enum VehicleAlert: String, CaseIterable, Codable, Identifiable {
         case .brake: .brake
         case .slip: .slip
         case .airbag: .airbag
+        case .skidBuzzer: .skidBuzzer
+        case .electronicBrake:
+            .init(name: "Electronic brake control", symbol: "exclamationmark.brakesignal")
+        case .chargingSystem: .init(name: "Charging system", symbol: "minus.plus.batteryblock.fill")
+        case .oilPressure: .init(name: "Low oil pressure", symbol: "oilcan.fill")
+        case .oilReminder: .oilReminder
+        case .tireWarning: .tireWarning
+        case .washerFluid: .washerFluid
+        case .doorOpen: .init(name: "Door open", symbol: "car.top.door.front.left.open")
+        case .fuelLight: .fuelLight
+        case .driverBelt: .init(name: "Driver seat belt", symbol: "figure.seated.seatbelt")
+        case .passengerBelt:
+            .init(name: "Front passenger seat belt", symbol: "figure.seated.seatbelt")
+        case .masterWarning: .init(name: "Master warning", symbol: "exclamationmark.triangle.fill")
+        case .smartKey: .smartKey
         case .fuel: .fuel
         case .coolant: .init(name: "High coolant temperature", symbol: "thermometer.medium")
         case .pressure: .init(name: "Low tire pressure", symbol: "tirepressure")
         case .voltage: .init(name: "Charging voltage", symbol: "battery.25percent")
         case .transmission:
             .init(name: "High transmission temperature", symbol: "thermometer.transmission")
-        case .oil: .init(name: "High oil temperature", symbol: "oilcan.fill")
+        case .oil: .init(name: "High oil temperature", symbol: "oilcan.and.thermometer.fill")
         case .serviceSoon: .serviceSoon
         case .serviceDue: .init(name: "Oil change due", symbol: "wrench.fill")
         }
@@ -117,7 +136,6 @@ enum VehicleAlert: String, CaseIterable, Codable, Identifiable {
             return value <= Double(limit - 3) ? false : nil
         }
         switch self {
-        case .engine, .abs, .brake, .slip, .airbag, .serviceSoon, .serviceDue: return value == 1
         case .fuel:
             guard let limit = settings.fuelPercent else { return false }
             if value <= Double(limit) { return true }
@@ -133,6 +151,7 @@ enum VehicleAlert: String, CaseIterable, Codable, Identifiable {
             guard let range = settings.voltage else { return false }
             if !range.contains(value) { return true }
             return value >= range.lowerBound + 0.2 && value <= range.upperBound - 0.2 ? false : nil
+        default: return value == 1
         }
     }
 
@@ -141,14 +160,18 @@ enum VehicleAlert: String, CaseIterable, Codable, Identifiable {
             return "\(metric.name): \(metric.format(value, units, includingUnit: true))."
         }
         if isMaintenance { return "Check the oil reminder in Diagnostics → Maintenance." }
-        return "The vehicle reported the \(sign.name.lowercased()) indicator."
+        return "Reported by the vehicle."
     }
 }
 
 @Observable
 final class AlertMonitor {
     var notified: Set<VehicleAlert> = []
-    private(set) var active: Set<VehicleAlert> = []
+    private(set) var active: Set<VehicleAlert>
+
+    init(active: Set<VehicleAlert> = []) {
+        self.active = active
+    }
     private var excursion: (low: Bool, start: Date, last: Date)?
 
     func reset(_ rules: Set<VehicleAlert>) {

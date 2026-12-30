@@ -2,7 +2,7 @@ import Foundation
 
 enum ConnectionIssue: LocalizedError {
     case unavailable, unauthorized, poweredOff, pairing, missingService, adapter,
-        ignition, noReply, timeout, interrupted
+        ignition, noReply, timeout, interrupted, oversizedReply, filterRestore
 
     var errorDescription: String? {
         switch self {
@@ -13,6 +13,8 @@ enum ConnectionIssue: LocalizedError {
         case .missingService: "The selected device doesn’t have the required Bluetooth service."
         case .adapter:
             "The adapter didn’t accept its setup commands. Reconnect the adapter and try again."
+        case .oversizedReply: "The adapter sent too much data for a single reading."
+        case .filterRestore: "The adapter couldn’t resume normal engine readings."
         case .ignition:
             "No engine computer responded. Check that the ignition is on and the adapter is firmly connected."
         case .noReply: "The engine computer stopped responding. Check the ignition."

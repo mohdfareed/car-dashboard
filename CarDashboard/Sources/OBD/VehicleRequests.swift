@@ -22,6 +22,16 @@ nonisolated enum ComparisonSignal: String, CaseIterable {
     case doors, headlights, hazards, climate
 }
 
+/// Candidate switch bits in a parked check. They cannot enter the live lamp feed.
+struct IndicatorProbe {
+    let byteCount: Int
+    var oilPressure: Bool?
+    var checkEngine: Bool?
+    var passengerBuckle: Bool?
+    var driverBuckle: Bool?
+    var doorOpen: Bool?
+}
+
 /// Approved supplemental reads for a specific engine and adapter combination.
 struct VehicleRequests {
     typealias Read<Value> = (OBDReader) async throws -> Value?
@@ -30,17 +40,32 @@ struct VehicleRequests {
     var selector: Read<GearSelector>?
     var fluid: Read<Double>?
     var lights: Read<WarningLights>?
-    var tires: Read<TireSample>?
+    var lampSignals: Set<VehicleAlert> = []
+    var tires: ((OBDReader) async throws -> TireScanResult)?
+    typealias Probe = (OBDReader, () -> Bool) async throws -> IndicatorProbe?
+    var clusterSwitches: Probe?
+    var bodySwitches: Probe?
     var serviceMiles: ((OBDReader, () -> Bool) async throws -> Int?)?
+    var fuelLevel: Read<Double>?
+    var oilCandidate: Read<Double>?
     var comparison: ((OBDReader, ComparisonSignal, () -> Bool) async throws -> [UInt8]?)?
     var odometer: ((OBDReader, () -> Bool) async throws -> OdometerReadings?)?
 
-    func includes(_ metric: Metric) -> Bool {
-        switch metric {
-        case .gear: selector != nil
-        case .transmissionTemperature: fluid != nil
-        case .tirePressure: tires != nil
-        default: false
+    var metrics: Set<Metric> {
+        var result: Set<Metric> = []
+        if selector != nil { result.insert(.gear) }
+        if fluid != nil { result.insert(.transmissionTemperature) }
+        if tires != nil { result.insert(.tirePressure) }
+        if fuelLevel != nil { result.insert(.fuel) }
+        return result
+    }
+}
+
+extension Vehicle {
+    func obdRequests(for features: Set<AdapterFeature>) -> VehicleRequests? {
+        switch self {
+        case .camry: .camry(features: features)
+        case .generic, .sample: nil
         }
     }
 }

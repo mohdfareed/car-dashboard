@@ -19,8 +19,12 @@ struct SettingsView: View {
                                 .background(.blue.gradient, in: .rect(cornerRadius: 14))
                             VStack(alignment: .leading, spacing: 3) {
                                 Text(session.vehicle.name).font(.headline)
-                                Text(session.vehicle.details)
-                                    .font(.subheadline).foregroundStyle(.secondary)
+                                Text(
+                                    session.isSimulation
+                                        ? session.preferences.drive.rawValue
+                                        : session.vehicle.details
+                                )
+                                .font(.subheadline).foregroundStyle(.secondary)
                                 SourceLabel()
                             }
                         }
@@ -35,20 +39,17 @@ struct SettingsView: View {
                 }
                 Section("Dashboard") {
                     NavigationLink {
-                        WidgetEditor()
-                    } label: {
-                        Label("Edit Dashboard", systemImage: "square.grid.2x2")
-                    }
-                    NavigationLink {
                         FuelPriceView()
                     } label: {
                         LabeledContent {
-                            VStack(alignment: .trailing, spacing: 2) {
-                                Text(session.fuelPriceLabel)
+                            HStack(alignment: .firstTextBaseline, spacing: 6) {
                                 if let status = session.fuelPriceStatus {
                                     Text(status).font(.caption).foregroundStyle(.secondary)
                                 }
+                                Text(session.fuelPriceLabel).layoutPriority(1)
                             }
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
                         } label: {
                             Label("Fuel Price", systemImage: "fuelpump")
                         }
@@ -75,6 +76,12 @@ struct SettingsView: View {
                         ForEach(DistanceUnit.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                     } label: {
                         Label("Distance", systemImage: "road.lanes")
+                    }
+                    Picker(selection: $session.preferences.pressureOverride) {
+                        Text("Off").tag(nil as PressureUnit?)
+                        ForEach(PressureUnit.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                    } label: {
+                        Label("Pressure", systemImage: "barometer")
                     }
                 } header: {
                     Text("Units")
@@ -120,7 +127,7 @@ struct SettingsView: View {
                     NavigationLink {
                         DeveloperView()
                     } label: {
-                        Label("Developer", systemImage: "hammer")
+                        Label("Vehicle Check", systemImage: "stethoscope")
                     }
                     NavigationLink {
                         AboutView()

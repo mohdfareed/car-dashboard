@@ -2,6 +2,9 @@
 ignore-hidden = false
 extend-exclude = [".git", "*.xcodeproj", "*.icon"]
 
+[default.extend-identifiers]
+STIP4 = "STIP4" # OBDLink ISO interbyte timing
+
 [default.extend-words]
 ND = "ND" # North Dakota
 UDID = "UDID"

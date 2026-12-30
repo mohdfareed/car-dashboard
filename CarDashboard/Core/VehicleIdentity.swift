@@ -34,6 +34,6 @@ struct VIN: Equatable {
     }
 
     var vehicle: Vehicle? {
-        Vehicle.allCases.first { $0.profile.matches(self) }
+        Vehicle.profiles.first { $0.profile.matches(self) }
     }
 }

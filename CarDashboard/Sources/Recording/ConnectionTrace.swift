@@ -33,6 +33,7 @@ nonisolated struct TraceEvent: Codable {
     var elapsedMS: Int?
     var passed: Bool?
     var visit: DiscoveryVisit?
+    var features: [FeatureSection]?
 
     static let maxBytes = 6 * 1024 * 1024
 
@@ -61,7 +62,8 @@ extension OBD.Request {
     func recordableReply(_ reply: String) -> String? {
         switch self {
         case .information, .current(0xA6), .camry(.odometer), .camry(.monitor),
-            .camry(.serviceCounter):
+            .camry(.clusterSwitches), .camry(.serviceCounter), .camry(.fuelInput),
+            .camry(.oilCandidate):
             return nil
         default: break
         }
@@ -69,6 +71,7 @@ extension OBD.Request {
         var continuing = Set<String>()
         for line in lines {
             let text = line.trimmingCharacters(in: .whitespaces).uppercased()
+            if self == .camry(.protocolNumber), text == "UNKNOWN" { continue }
             if text == self.text
                 || [
                     "OK", "?", "NO DATA", "STOPPED", "ERROR", "CAN ERROR",
@@ -86,7 +89,7 @@ extension OBD.Request {
                 hex.utf8.allSatisfy({ (48...57).contains($0) || (65...70).contains($0) })
             else { return nil }
             switch self {
-            case .camry(.protocolNumber):
+            case .camry(.protocolNumber), .camry(.stnProtocolNumber):
                 guard hex.count <= 2 else { return nil }
                 continue
             case .camry(.tireInit):

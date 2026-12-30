@@ -13,12 +13,22 @@ struct VehicleWarning: Codable, Equatable {
     static let brake = Self(name: "Brake", symbol: "exclamationmark.brakesignal")
     static let slip = Self(name: "Slip indicator", symbol: "car.rear.and.tire.marks")
     static let airbag = Self(name: "Airbag", symbol: "figure.seated.side.left.airbag.on")
+    static let skidBuzzer = Self(name: "Skid control buzzer", symbol: "speaker.wave.2.fill")
+    static let oilReminder = Self(name: "Oil change light", symbol: "wrench.adjustable.fill")
+    static let tireWarning = Self(
+        name: "Tire pressure light", symbol: "exclamationmark.tirepressure")
+    static let washerFluid = Self(
+        name: "Low washer fluid", symbol: "windshield.front.and.fluid.and.spray")
+    static let smartKey = Self(name: "Smart key", symbol: "key.car.radiowaves.forward.fill")
+    static let fuelLight = Self(name: "Low fuel light", symbol: "fuelpump.fill")
     static let fuel = Self(name: "Low fuel", symbol: "fuelpump.fill")
     static let serviceSoon = Self(name: "Oil change soon", symbol: "wrench.fill")
 
     var level: ReadingLevel {
         switch self {
-        case .engine, .abs, .slip, .serviceSoon: .caution
+        case .engine, .abs, .slip, .skidBuzzer, .serviceSoon, .oilReminder, .washerFluid, .smartKey,
+            .tireWarning:
+            .caution
         default: .critical
         }
     }
@@ -44,7 +54,9 @@ struct VehicleSnapshot: Codable, Equatable {
     var tripCost: String?
     var warnings: [VehicleWarning]?
     var fuelLevel: ReadingLevel?
-    var fuelAttention: ReadingLevel { signs.contains(.fuel) ? .critical : fuelLevel ?? .normal }
+    var fuelAttention: ReadingLevel {
+        signs.contains(.fuel) || signs.contains(.fuelLight) ? .critical : fuelLevel ?? .normal
+    }
     // Summaries from before the warning list stored just the engine lamp.
     var checkEngine: Bool?
     var signs: [VehicleWarning] { warnings ?? (checkEngine == true ? [.engine] : []) }

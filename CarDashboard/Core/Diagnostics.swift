@@ -5,7 +5,7 @@ enum Source: String {
     case obd = "OBD-II"
 }
 
-enum GearSelector: String, CaseIterable {
+enum GearSelector: String, CaseIterable, Codable {
     case park = "P"
     case reverse = "R"
     case neutral = "N"
@@ -21,16 +21,11 @@ enum GearSelector: String, CaseIterable {
     }
 }
 
-struct WarningLights: Equatable {
-    let abs: Bool
-    let brake: Bool
-    let slip: Bool
-    var airbag: Bool?
+/// Only reported indicators have entries. A missing key is different from an unlit lamp.
+/// String coding keys preserve the original abs/brake/slip/airbag snapshot format.
+typealias WarningLights = [VehicleAlert: Bool]
 
-    var active: Bool { abs || brake || slip || airbag == true }
-}
-
-enum CodeGroup: String, CaseIterable, Identifiable {
+enum CodeGroup: String, CaseIterable, Identifiable, Codable {
     case stored = "Stored"
     case pending = "Pending"
     case permanent = "Permanent"
@@ -38,18 +33,18 @@ enum CodeGroup: String, CaseIterable, Identifiable {
     var id: Self { self }
 }
 
-struct Readiness: Equatable {
+struct Readiness: Equatable, Codable {
     let checkEngine: Bool
     let storedCount: Int
     let monitors: [String: Bool]
 }
 
-struct FreezeFrame {
+struct FreezeFrame: Codable {
     let code: String
     let values: [Metric: Double]
 }
 
-struct Diagnostics {
+struct Diagnostics: Codable {
     var freezeFrame: FreezeFrame?
     var requestedFrame = false
 
@@ -70,7 +65,20 @@ struct Diagnostics {
     }
 }
 
-struct Sample: Identifiable {
+/// Inputs declare what they can supply. A capability alone never counts as a reading.
+struct VehicleCapabilities: Codable, Equatable {
+    var metrics: Set<Metric> = []
+    var sensorAlarms: Set<VehicleAlert> = []
+    var serviceCounter = false
+}
+
+struct ExtraReading: Codable, Identifiable {
+    let id: String
+    let name: String
+    var value: String?
+}
+
+struct Sample: Identifiable, Codable {
     let date: Date
     let value: Double
     var id: Date { date }
@@ -80,12 +88,13 @@ struct Sample: Identifiable {
 final class Reading {
     private(set) var value: Double?
     private(set) var history: [Sample] = []
-    private(set) var updatedAt: Date?
+    private(set) var lastSample: Sample?
+    var updatedAt: Date? { lastSample?.date }
 
     func record(_ value: Double?, at date: Date = .now) {
         self.value = value
         guard let value else { return }
-        updatedAt = date
+        lastSample = Sample(date: date, value: value)
         if let last = history.last, date.timeIntervalSince(last.date) < 0.9 { return }
         history.removeAll { date.timeIntervalSince($0.date) > 60 }
         history.append(Sample(date: date, value: value))

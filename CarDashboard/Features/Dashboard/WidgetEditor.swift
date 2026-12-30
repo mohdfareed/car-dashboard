@@ -33,7 +33,7 @@ struct WidgetEditor: View {
                     !$0.metric.isCalculated && $0.metric.definition.category == category
                 }
                 if !tiles.isEmpty {
-                    Section(category.title(for: session.vehicle)) {
+                    Section(category.rawValue) {
                         ForEach(tiles) { widget in row(widget, selected: false) }
                     }
                 }
@@ -62,17 +62,11 @@ struct WidgetEditor: View {
                     .foregroundStyle(selected ? Color.red : .green)
                 VStack(alignment: .leading) {
                     Text(widget.name)
-                    if metric.isVehicleSpecific && !session.offers(metric) {
-                        Text("Requires a compatible vehicle and adapter").font(.caption)
-                            .foregroundStyle(
-                                .secondary)
-                    } else if metric.isVehicleSpecific && session.state == .live
-                        && !supported
-                    {
-                        Text("No reading yet").font(.caption).foregroundStyle(.secondary)
-                    } else if session.state == .live && !supported {
+                    if !widget.metrics.contains(where: session.offers) {
                         Text("Unavailable on this vehicle").font(.caption).foregroundStyle(
                             .secondary)
+                    } else if session.hasDashboard && !supported {
+                        Text("No reading yet").font(.caption).foregroundStyle(.secondary)
                     } else if case .pair(let first, let second) = widget {
                         Text("\(widget.label(for: first)) · \(widget.label(for: second))")
                             .font(.caption).foregroundStyle(.secondary)

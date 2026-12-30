@@ -154,7 +154,7 @@ struct DashboardTile: View {
         if metric == .gear { return session.gear?.name ?? "Unavailable" }
         if metric == .tirePressure {
             guard let sample = session.displayedTires else { return "Unavailable" }
-            return prefix + sample.summary(psi: session.units.usesPSI) + ", "
+            return prefix + sample.summary(session.units.pressure) + ", "
                 + sample.date.formatted()
         }
         let main = widget.preferredMetric(in: session)

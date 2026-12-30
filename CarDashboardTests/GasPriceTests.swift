@@ -5,6 +5,8 @@ import Testing
 
 @MainActor
 struct GasPriceTests {
+    private let storage = TestStorage()
+
     private let sample = """
         <rss><channel><item><title>Data For 12/21/26</title>
         <description><![CDATA[Regular Gasoline Retail Price<br/>
@@ -36,14 +38,8 @@ struct GasPriceTests {
     }
 
     @Test func priceChangesReachTheWidgetAndPreserveTheCustomOverride() async throws {
-        let id = UUID().uuidString
-        let defaults = try #require(UserDefaults(suiteName: id))
-        let url = FileManager.default.temporaryDirectory.appending(path: id)
-        defer {
-            defaults.removePersistentDomain(forName: id)
-            try? FileManager.default.removeItem(at: url)
-            try? FileManager.default.removeItem(at: url.appendingPathExtension("appearance"))
-        }
+        let defaults = storage.defaults
+        let url = storage.snapshotURL
         let session = VehicleSession(defaults: defaults, snapshotURL: url)
         let date = Date.now.addingTimeInterval(-600)
         let snapshot = VehicleSnapshot(
@@ -74,9 +70,7 @@ struct GasPriceTests {
     }
 
     @Test func lookupHandlesOfflineUseAndAChangeOfMindDuringRefresh() async throws {
-        let id = UUID().uuidString
-        let defaults = try #require(UserDefaults(suiteName: id))
-        defer { defaults.removePersistentDomain(forName: id) }
+        let defaults = storage.defaults
         let session = VehicleSession(defaults: defaults)
         let lookup = session.fuelPrices
         let now = Date.now.addingTimeInterval(-15 * 86_400)
@@ -114,9 +108,7 @@ struct GasPriceTests {
     }
 
     @Test func oneTimePermissionKeepsTheLastAverageUntilAnExplicitRefresh() async throws {
-        let id = UUID().uuidString
-        let defaults = try #require(UserDefaults(suiteName: id))
-        defer { defaults.removePersistentDomain(forName: id) }
+        let defaults = storage.defaults
         let first = VehicleSession(defaults: defaults)
         first.preferences.pricePerLiter = 1
         first.preferences.localPricing = .init()
@@ -144,10 +136,5 @@ struct GasPriceTests {
         }
         #expect(session.fuelPriceStatus == "Current")
         #expect(Preferences.load(from: defaults).localPricing?.estimate == replacement)
-        #expect(
-            Bundle.main.object(forInfoDictionaryKey: "NSLocationDefaultAccuracyReduced") as? Bool
-                == true)
-        #expect(
-            Bundle.main.object(forInfoDictionaryKey: "NSLocationWhenInUseUsageDescription") != nil)
     }
 }

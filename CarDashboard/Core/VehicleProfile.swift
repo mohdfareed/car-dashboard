@@ -2,12 +2,15 @@ import Foundation
 
 // These raw values are stored in preferences and in each saved vehicle.
 enum Vehicle: String, CaseIterable, Codable {
-    case generic, camry
+    case generic, camry, sample
+
+    static let profiles = allCases.filter { $0 != .sample }
 
     var profile: VehicleProfile {
         switch self {
         case .generic: .generic
         case .camry: .camry
+        case .sample: .sample
         }
     }
 
@@ -18,10 +21,18 @@ enum Vehicle: String, CaseIterable, Codable {
 }
 
 struct VehicleProfile {
+    struct Wheel: Identifiable {
+        let inches: Int
+        let tireSize: String
+        let coldPSI: Int
+        let coldKPa: Double
+
+        var id: Int { inches }
+    }
+
     let name: String
     let details: String
     let pickerTitle: String
-    var manufacturer: String?
     var tankLiters: Double?
     var ratedKmPerLiter: Double?
     var lowFuelPercent: Int?
@@ -29,17 +40,23 @@ struct VehicleProfile {
     var tachometerRedZone: Int?
     var chargingRange: ClosedRange<Double>?
     var oilReminderMiles: (soon: Int, due: Int)?
-    var coldTirePressuresPSI: [Int] = []
+    var wheels: [Wheel] = []
     var estimatesFuelFromAirFlow = false
     var matches: (VIN) -> Bool = { _ in false }
-    var requests: @MainActor (Set<AdapterFeature>) -> VehicleRequests? = { _ in nil }
 
     static let generic = Self(
-        name: "My Car", details: "Standard OBD-II", pickerTitle: "Generic OBD-II")
+        name: "My Car", details: "Standard readings", pickerTitle: "Generic")
+
+    static let sample = Self(
+        name: "Demo Car", details: "Simulated readings", pickerTitle: "Demo Car",
+        tankLiters: 70, ratedKmPerLiter: 10, lowFuelPercent: 15,
+        highCoolantCelsius: 105, tachometerRedZone: 6300, chargingRange: 12...15.5,
+        oilReminderMiles: (4500, 5000),
+        wheels: [.init(inches: 16, tireSize: "P215/60R16", coldPSI: 30, coldKPa: 210)])
 
     static let camry = Self(
         name: "Toyota Camry", details: "2010 · 3.5L V6 · US",
-        pickerTitle: "2010 Toyota Camry V6 (US)", manufacturer: "Toyota",
+        pickerTitle: "2010 Toyota Camry V6 (US)",
         tankLiters: 70,
         // EPA combined rating of 23 US mpg, converted to km per liter.
         ratedKmPerLiter: 23 * 1.609344 / 3.785411784,
@@ -53,8 +70,11 @@ struct VehicleProfile {
         chargingRange: 12...15.5,
         // US owner's manual, p. 436. Only use an independently confirmed reset counter.
         oilReminderMiles: (4500, 5000),
-        // The US V6 has different door labels for 16- and 17-inch wheels.
-        coldTirePressuresPSI: [30, 32],
+        // US 2010 owner's manual, pp. 491 and 493. Toyota rounds the two units separately.
+        wheels: [
+            Wheel(inches: 16, tireSize: "P215/60R16", coldPSI: 30, coldKPa: 210),
+            Wheel(inches: 17, tireSize: "P215/55R17", coldPSI: 32, coldKPa: 220),
+        ],
         estimatesFuelFromAirFlow: true,
         matches: { vin in
             // 2GR-FE sedan, model year A (2010), Georgetown or Tsutsumi.
@@ -63,12 +83,10 @@ struct VehicleProfile {
             case ("4T1BK3EK", "AU"), ("JTNBK3EK", "A3"): return true
             default: return false
             }
-        },
-        requests: { VehicleRequests.camry(features: $0) })
+        })
 
     func coldTireKPa(_ psi: Int?) -> Double? {
-        guard let psi, coldTirePressuresPSI.contains(psi) else { return nil }
-        return Double(psi) * 6.894757
+        wheels.first { $0.coldPSI == psi }?.coldKPa
     }
 
     func alerts(_ choices: AlertPreferences, coldTirePSI: Int?, limits: AlarmLimits = .init())

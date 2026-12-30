@@ -58,6 +58,13 @@ enum DashboardWidget: RawRepresentable, Identifiable, Hashable, Codable {
     var id: Self { self }
 }
 
+/// These are the choices that follow one vehicle. Display units and prices are app-wide.
+struct VehicleSettings: Codable, Equatable {
+    var widgets = Preferences.initialWidgets
+    var alerts = AlertPreferences()
+    var alarmLimits: [String: AlarmLimits]?
+}
+
 struct Preferences: Codable {
     static let initialWidgets: [DashboardWidget] = [
         .gauge(.speed), .gauge(.rpm), .gauge(.fuel), .gauge(.coolant), .gauge(.voltage),
@@ -91,8 +98,8 @@ struct Preferences: Codable {
     var units = UnitSystem.system
     var temperatureOverride: TemperatureUnit?
     var distanceOverride: DistanceUnit?
+    var pressureOverride: PressureUnit?
     var keepAwake = false
-    private var backgroundConnection: Bool?
     var drive = Drive.city
     var alarmLimits: [String: AlarmLimits]?
     private var alertSettings: AlertPreferences?
@@ -101,10 +108,13 @@ struct Preferences: Codable {
         set { alertSettings = newValue }
     }
 
-    // Existing preferences predate this choice.
-    var connectInBackground: Bool {
-        get { backgroundConnection ?? true }
-        set { backgroundConnection = newValue }
+    var vehicleSettings: VehicleSettings {
+        get { VehicleSettings(widgets: widgets, alerts: alerts, alarmLimits: alarmLimits) }
+        set {
+            widgets = newValue.widgets.isEmpty ? Self.initialWidgets : newValue.widgets
+            alerts = newValue.alerts
+            alarmLimits = newValue.alarmLimits
+        }
     }
 
     func displayUnits(for locale: Locale = .current) -> DisplayUnits {
@@ -122,6 +132,7 @@ struct Preferences: Codable {
         }
         if let temperatureOverride { resolved.temperature = temperatureOverride }
         if let distanceOverride { resolved.distance = distanceOverride }
+        resolved.pressureOverride = pressureOverride
         if localPricing != nil { resolved.fuelCurrency = "USD" }
         return resolved
     }

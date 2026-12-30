@@ -8,13 +8,27 @@ final class SessionRecorder {
     private let directory: URL
     private let writes = DispatchQueue(label: "CarDashboard.recording", qos: .utility)
     private let encoder = JSONEncoder()
+    #if DEBUG
+        private let liveTrace = ProcessInfo.processInfo.environment["CAR_DASHBOARD_TRACE"] == "1"
+    #endif
+
+    // A USB trace observes the same redacted events without creating or rotating saved tests.
+    var capturing: Bool {
+        #if DEBUG
+            if liveTrace { return true }
+        #endif
+        return handle != nil
+    }
+
     @ObservationIgnored private var handle: FileHandle?
     @ObservationIgnored private var timer: Task<Void, Never>?
     @ObservationIgnored private var started = ContinuousClock.now
+    @ObservationIgnored private var durationLimit = Duration.seconds(1800)
     @ObservationIgnored private var byteCount = 0
     @ObservationIgnored private var pending: (request: OBD.Request, ms: Int)?
     @ObservationIgnored private var decoded = Set<Metric>()
     @ObservationIgnored private var extra = Set<UInt8>()
+    @ObservationIgnored var completedFeatures: (() -> [FeatureSection]?)?
     private(set) var remainingExtras = 0
     private(set) var decodedExtras = 0
     private(set) var active: URL?
@@ -25,6 +39,9 @@ final class SessionRecorder {
 
     init(directory: URL = URL.applicationSupportDirectory.appending(path: "Connection Tests")) {
         self.directory = directory
+        #if DEBUG
+            if liveTrace { log(.session, "Live trace started") }
+        #endif
     }
 
     func refresh() {
@@ -45,7 +62,7 @@ final class SessionRecorder {
         return DiscoveryVisit(id: previous.id, number: max(previous.number, visits.max() ?? 0) + 1)
     }
 
-    func start(visit: DiscoveryVisit? = nil) {
+    func start(visit: DiscoveryVisit? = nil, duration: Duration = .seconds(1800)) {
         guard active == nil else { return }
         problem = nil
         do {
@@ -66,7 +83,9 @@ final class SessionRecorder {
             handle = try FileHandle(forWritingTo: url)
             active = url
             discovery = visit.map { VehicleDiscovery(visit: $0) }
+            pending = nil
             started = .now
+            durationLimit = min(duration, .seconds(1800))
             byteCount = 0
             report = IntegrationReport()
             decoded.removeAll()
@@ -87,7 +106,7 @@ final class SessionRecorder {
             refresh()
             for old in files.dropFirst(4) { delete(old) }
             timer = Task { [weak self] in
-                do { try await Task.sleep(for: .seconds(1800)) } catch { return }
+                do { try await Task.sleep(for: duration) } catch { return }
                 self?.stop("Time limit reached")
             }
         } catch { problem = "Couldn’t start recording. Check available storage." }
@@ -98,7 +117,9 @@ final class SessionRecorder {
         timer?.cancel()
         timer = nil
         pending = nil
-        append(TraceEvent(kind: .end, name: reason))
+        let features = completedFeatures?()?.map(\.completed)
+        completedFeatures = nil
+        append(TraceEvent(kind: .end, name: reason, features: features))
         self.handle = nil
         writes.sync { try? handle.close() }
         discovery = nil
@@ -120,13 +141,24 @@ final class SessionRecorder {
     }
 
     private func append(_ event: TraceEvent) {
-        guard let handle else { return }
         var event = event
         event.ms = milliseconds
         guard var data = try? encoder.encode(event) else { return }
+        if event.kind == .end, byteCount + data.count + 1 > TraceEvent.maxBytes {
+            event.features = nil
+            guard let compact = try? encoder.encode(event) else { return }
+            data = compact
+        }
         data.append(10)
+        #if DEBUG
+            if liveTrace {
+                let line = Data("CX_TRACE ".utf8) + data
+                writes.async { try? FileHandle.standardOutput.write(contentsOf: line) }
+            }
+        #endif
+        guard let handle else { return }
         if event.kind != .end {
-            if event.ms >= 1_800_000 { return stop("Time limit reached") }
+            if started.duration(to: .now) >= durationLimit { return stop("Time limit reached") }
             // Reserve space for the final line even when JSON escaping expands a reply.
             if byteCount + data.count + 256 > TraceEvent.maxBytes {
                 return stop("Size limit reached")
@@ -149,7 +181,7 @@ final class SessionRecorder {
 
     // Callers pass only fixed labels, numeric results and app-defined enum cases.
     func log(_ kind: TraceEvent.Kind, _ name: String, _ detail: String? = nil) {
-        guard handle != nil else { return }
+        guard capturing else { return }
         append(TraceEvent(kind: kind, name: name, detail: detail))
     }
 
@@ -159,13 +191,13 @@ final class SessionRecorder {
     }
 
     func check(_ key: IntegrationReport.Check, _ passed: Bool, _ detail: String) {
-        guard handle != nil, report.checks[key] != .init(passed: passed, detail: detail)
-        else { return }
+        guard capturing else { return }
+        if handle != nil, report.checks[key] == .init(passed: passed, detail: detail) { return }
         append(TraceEvent(kind: .check, name: key.rawValue, detail: detail, passed: passed))
     }
 
     func sent(_ request: OBD.Request) {
-        guard handle != nil else { return }
+        guard capturing else { return }
         pending = (request, milliseconds)
         log(.request, request.text)
     }
@@ -183,7 +215,7 @@ final class SessionRecorder {
     }
 
     func failed(_ issue: ConnectionIssue, bytes: Int = 0) {
-        guard handle != nil else { return }
+        guard capturing else { return }
         let stage = pending.map { " (\($0.request.text))" } ?? ""
         let message = "\(issue.localizedDescription)\(stage)"
         append(
@@ -196,7 +228,7 @@ final class SessionRecorder {
     }
 
     func reading(_ metric: Metric, value: Double?, background: Bool, usingAirFlow: Bool) {
-        guard handle != nil else { return }
+        guard capturing else { return }
         log(.decoded, metric.rawValue, value.map { String($0) } ?? "No reading")
         if metric == .fuel || metric == .coolant {
             check(
@@ -213,7 +245,7 @@ final class SessionRecorder {
 
 extension SessionRecorder {
     func scanned(_ update: Diagnostics) {
-        guard active != nil else { return }
+        guard capturing else { return }
         let total = CodeGroup.allCases.count
         if update.codes.count != total {
             check(.codes, false, "\(update.codes.count) of \(total) groups")
@@ -244,7 +276,7 @@ extension SessionRecorder {
     }
 
     func prepared(_ reader: OBDReader) {
-        guard active != nil else { return }
+        guard capturing else { return }
         check(.setup, true, "Engine responded")
         let metrics = Set(reader.parameters.map(\.metric))
         if !metrics.contains(.fuel) { check(.level, false, "Not advertised") }
@@ -258,13 +290,17 @@ extension SessionRecorder {
     }
 
     func extraReading(_ pid: UInt8, decoded: Bool) {
-        guard discovery?.step == .engine, remainingExtras > 0, extra.insert(pid).inserted else {
+        guard discovery != nil, remainingExtras > 0, extra.insert(pid).inserted else {
             return
         }
         remainingExtras -= 1
         if decoded { decodedExtras += 1 }
         let status = decoded ? "decoded" : "unavailable"
-        checkpoint(.engine, String(format: "Additional %02X · ", pid) + status)
+        log(.decoded, String(format: "Additional %02X", pid), status)
+        if remainingExtras == 0 {
+            checkpoint(
+                .engine, "\(decodedExtras) extra readings", passed: decodedExtras == extra.count)
+        }
     }
 
     func capabilities(_ pids: Set<UInt8>, extraCount: Int) {
@@ -280,7 +316,7 @@ extension SessionRecorder {
     }
 
     func identification(_ info: VehicleIdentity, profile: Vehicle) {
-        guard active != nil else { return }
+        guard capturing else { return }
         let status: String
         if let vin = info.vin {
             status =
