@@ -42,7 +42,7 @@ jobs:
             exit 0
           fi
           # The first push of verify/direct has no previous branch tip.
-          if [[ $GITHUB_REF == refs/heads/verify/direct && $BASE == 0000000000000000000000000000000000000000 ]]; then
+          if [[ $GITHUB_REF == refs/heads/verify/direct && $BASE =~ ^0+$ ]]; then
             BASE=$(git rev-parse --verify HEAD^ || true)
           fi
           if [[ -n "$BASE" && $GITHUB_RUN_ATTEMPT == 1 ]] && git cat-file -e "$BASE^{commit}" 2>/dev/null &&
