@@ -293,37 +293,34 @@ A buckle switch can't establish passenger occupancy.
 
 ## Development
 
-**Dependencies:**
+Use Xcode 27.3 with the iOS 27.3 Simulator runtime for iPhone Duo.
+[app.json](app.json) selects the shared `CarDashboard` scheme in
+[CarDashboard.xcodeproj](CarDashboard.xcodeproj). The app and widget
+build together. A simulator preview needs no adapter, signing credentials
+or other checkout.
 
-- Xcode 27.3 with the iOS 27.3 Simulator runtime for iPhone Duo
-- typos for spelling checks (`brew install typos-cli`)
-- xcode-build-server v1.3.0 (optional, `brew install xcode-build-server`)
-- Fastlane 2.243.0 (optional, `brew install fastlane`)
-
-Open `CarDashboard.xcodeproj` and select the shared `CarDashboard` scheme.
-Open [DashboardGallery.swift](CarDashboard/Previews/DashboardGallery.swift)
-in Xcode’s canvas to compare every tile at both sizes, warning and missing
-readings, and the Home Screen widget with fixed sample data. The other
-files in that folder preview individual components and screens.
-The widget target also has a WidgetKit timeline preview.
-
-To install locally, select your paired iPhone as the destination and use
-**Product → Run** with automatic signing. The app and its WidgetKit
-extension must both have access to the App Group
-`group.io.github.mohdfareed.CarDashboard`. For the simulator, run these
-commands from the repository root.
+Run these commands from the repository root for a windowless preview.
+Setup uses Homebrew for missing tools. Use `Scripts/setup.sh` instead of
+`--tools-only` for [Zed indexing](#zed).
 
 ```sh
-./Scripts/check.sh              # Check Swift formatting, lint and spelling
-./Scripts/check.sh --fix        # Apply available fixes and recheck
-./Scripts/build.sh              # Compile the app and both test targets
-./Scripts/test.sh               # Run both test targets on iPhone Duo
-./Scripts/run.sh                # Build and launch on an available iPhone
-./Scripts/run.sh "iPhone Duo"   # Choose a simulator by name
+Scripts/setup.sh --tools-only
+Scripts/run.sh --headless "iPhone Duo"
+Scripts/run.sh --screenshot "iPhone Duo"
 ```
 
-Run prefers an already booted iPhone simulator. You can also pass a device
-UDID to select a specific simulator when several share the same name.
+Use the same simulator name or UDID for launch and capture. Omit
+`--headless` for an interactive run and tap **Try Simulation** to use
+sample data. Use `--record` instead of `--screenshot` for a video.
+Captures stay in `build/`. [DashboardGallery.swift](CarDashboard/Previews/DashboardGallery.swift)
+previews the tiles, warnings, missing readings and Home Screen widget.
+
+| Command | Purpose |
+| --- | --- |
+| `Scripts/build.sh --check` | Check Swift formatting and spelling |
+| `Scripts/build.sh --fix` | Apply automatic fixes and recheck. Review the diff |
+| `Scripts/build.sh` | Compile the app, widget and both test targets |
+| `Scripts/build.sh --test` | Run Swift Testing and UI automation on iPhone Duo |
 
 ### Live readings over USB
 
@@ -332,12 +329,12 @@ Mac with a data cable, trust the Mac and enable [Developer Mode](https://develop
 Use the same Mac for the next build to reuse the local build cache.
 
 ```sh
-./Scripts/phone.sh          # Build and sign Debug locally, without installing
-./Scripts/phone.sh --check  # Check the USB connection without installing
-./Scripts/phone.sh --run    # Build, install, launch and stream readings
+Scripts/build.sh --device      # Build and sign Debug locally without installing
+Scripts/run.sh --check-device  # Check the USB connection without installing
+Scripts/run.sh --device        # Build, install, launch and stream readings
 ```
 
-`--run` replaces the app with the same bundle ID, including a TestFlight
+`Scripts/run.sh --device` replaces the app with the same bundle ID, including a TestFlight
 copy. It streams the recorder’s filtered events to the terminal without
 starting a saved test. Press Control-C to stop. Repeat after a code change.
 Keep the terminal private because live readings can include speed and faults.
@@ -356,12 +353,6 @@ first decoded values, discovery steps and failed or incomplete exchanges.
 It skips withheld identity, mileage and monitored data. It cannot reproduce iOS pairing or radio timing.
 Recreate failures with synthetic frames before adding regression tests.
 
-Run `fastlane check`, `fastlane build` or `fastlane test` from the repository
-root to invoke the same scripts. Check uses Xcode’s `swift-format` and
-`typos`. Review the diff after `--fix`, especially changes to identifiers.
-Edit lanes in [.fastlane/Fastfile](.fastlane/Fastfile). Fastlane writes its
-latest report to `build/report.xml`.
-
 Open `Tests.xcresult` in Xcode for individual test results.
 Each test run saves it beside `xcodebuild.log` in a new `build/tests.*` folder.
 The adjacent `screenshots/` folder contains the folded and unfolded dashboards.
@@ -373,55 +364,55 @@ in Xcode. Hardware pairing requires a physical iPhone and CX.
 
 ### Continuous integration
 
-[Continuous Integration](.github/workflows/verify.yml) checks pull requests
-to `main` and pushes to `main` or `verify/direct`. It runs `fastlane check` and
-`fastlane test` with Xcode 27.3 and an iOS 27.3 iPhone Duo. When the
-runtime is missing, CI compiles the test targets during the download.
-Test artifacts are kept for seven days.
+[CI](.github/workflows/ci.yml) runs on pull requests to `main`, pushes
+to `main` or `verify/direct`, and manual dispatches. The
+[branch rule](.github/main.ruleset.json) requires **iOS verification**.
+CI runs the same checks and Duo tests as the local scripts and keeps test
+artifacts for seven days. Documentation and deployment-script edits can
+use a quick check when the base commit passed. A manual CI run or full
+rerun requests the complete suite.
 
-The [main branch ruleset](.github/main.ruleset.json) requires the GitHub
-Actions check `iOS verification` with a bypass for the maintainer. GitHub
-requires a separate ruleset import to enforce it. The bypass allows merging
-without waiting for tests. It doesn't skip the workflow.
-
-For an approved direct push, first push the finished commit to the temporary
-`verify/direct` branch. Once **iOS verification** passes there, fast-forward
-`main` to the same commit and remove the temporary branch. The `main` run
-links to the original tests when the exact commit already passed. A new
-merge commit, missing proof or a newer failure triggers the full suite.
-PRs and manual CI runs always run the tests. To force a fresh check on
-`main`, choose **Re-run all jobs** on the push run.
+For an approved direct push, push the finished commit to `verify/direct`
+first. Once **iOS verification** passes, fast-forward `main` to that exact
+commit and remove the temporary branch. The `main` run links to the
+original Duo tests when it can verify them. A different commit or missing
+proof requires fresh verification. Never use the owner bypass for agent work.
 
 ### Continuous deployment
 
-[Continuous Deployment](.github/workflows/deploy.yml) runs only on request.
-After **Continuous Integration** passes on the latest push to `main`, open
-**Actions → Continuous Deployment → Run workflow** and select `main`.
-The **Internal TestFlight** job builds and uploads that commit. The gate
-checks the latest `main` push and the original successful **Build and test**
-step for that SHA. A PR result or a manual verification alone doesn't qualify.
+Car Dashboard uses **standalone internal TestFlight**. You need this
+checkout and your own GitHub CLI login with permission to run Actions.
+The app keeps its existing App Store Connect record. No private store
+access or local Apple key is needed.
 
-1. Register the bundle ID and team in [App.xcconfig](App.xcconfig)
-   with Apple and create the matching app record in App Store Connect.
-   Enable the same App Group on that ID and the extension ID ending in
-   `.Widget`.
-2. Create an internal TestFlight group with automatic distribution and add
-   testers. Complete any required export compliance questions.
-3. In GitHub, restrict the `testflight` environment to the `main` branch.
-   Create a dedicated [App Store Connect team API key](https://developer.apple.com/help/app-store-connect/get-started/app-store-connect-api/)
-   with **Admin** access for [Xcode cloud signing](https://developer.apple.com/videos/play/wwdc2021/10204/).
-   App Manager can upload builds but lacks the signing permission this workflow
-   needs. Team keys cover every app on the team. Store `ASC_KEY_ID`,
-   `ASC_ISSUER_ID` and `ASC_PRIVATE_KEY` (the full multiline `.p8` contents)
-   only in the `testflight` environment.
+On request, after the approved changes reach `main`, run
 
-`fastlane archive` uses a local ad hoc signature to carry the app and widget
-permissions through export without a developer certificate. `fastlane upload`
-uses Xcode cloud signing and uploads an internal-only build. Xcode manages
-the build number during upload, incrementing it when needed. Change
-`MARKETING_VERSION` in [App.xcconfig](App.xcconfig) only for a
-new release version. Check processing and distribution in
-App Store Connect before confirming installation in TestFlight.
+```sh
+Scripts/deploy.sh --testflight
+```
+
+The script checks for a clean checkout at GitHub’s current `main` commit
+and successful push CI. A pending or failed run prints a link and stops.
+Follow the returned [CD run](.github/workflows/cd.yml). The pinned
+workflow archives the app and widget without Apple credentials. A fresh
+job validates the archive and uploads it for internal testing only.
+Check processing and internal group availability in App Store Connect.
+Find the installed version and build in **Settings → About**.
+`Scripts/deploy.sh` without arguments creates a local archive only.
+
+Keep these release settings intact when updating the workflow.
+
+- [App.xcconfig](App.xcconfig) sets the team and the existing bundle ID
+  `io.github.mohdfareed.CarDashboard`. Its `.Widget` extension and the
+  app share `group.io.github.mohdfareed.CarDashboard`. Keep the existing
+  `cardashboard://diagnostics` widget link. Change `MARKETING_VERSION`
+  only for a new release version.
+- GitHub’s `testflight` environment allows only `main`. Set the
+  `APPLE_TEAM_ID` variable to the team in `App.xcconfig`. Keep
+  `ASC_KEY_ID`, `ASC_ISSUER_ID` and `ASC_PRIVATE_KEY` together there as
+  environment secrets for the same [team key](https://developer.apple.com/help/app-store-connect/get-started/app-store-connect-api/)
+  with cloud signing access. Keep the internal group’s automatic
+  distribution enabled.
 
 ### App icon
 
@@ -445,10 +436,8 @@ in Git. Figma changes sync manually.
 
 ### Zed
 
-Install the Swift extension and `xcode-build-server`, then run
-`sh Scripts/setup.sh` once per checkout. It generates a local
-`buildServer.json` and builds all three targets for SourceKit.
-
-Use **task: spawn** for **Check**, **Build**, **Test on iPhone Duo**, **Run**,
-**Run on iPhone Duo** or **Open in Xcode**. Choose **Debug App** in
-the debugger to launch with LLDB.
+Install Zed’s Swift extension and run `Scripts/setup.sh` once per checkout.
+Setup installs `xcode-build-server` when Zed is present, generates a local
+`buildServer.json` and builds the scheme for SourceKit. Use the
+[project tasks](.zed/tasks.json) for setup, checks, tests and captures.
+**Debug App** attaches LLDB to the simulator process that the task launched.

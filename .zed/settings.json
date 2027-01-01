@@ -16,7 +16,6 @@
     "JSONC": [".swift-format", "*.xcproj"],
     "Make": ["*.xcconfig"],
     "XML": ["*.xcworkspacedata", "*.xcscheme", "*.entitlements"],
-    "Ruby": ["Fastfile", "Appfile", "Gemfile"],
   },
   "file_scan_exclusions": ["**/.git", ".DS_Store", "buildServer.json"],
 }

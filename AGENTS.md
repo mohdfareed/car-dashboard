@@ -1,13 +1,17 @@
 # Working on Car Dashboard
 
-Read [README.md](README.md) for the app's purpose and development setup.
-Check the source and project settings before assuming a design is implemented.
+Start with [Development](README.md#development) and [app.json](app.json).
+Work from this checkout alone. Use `Scripts/setup.sh --tools-only` for a
+fresh CLI checkout. Check the source and Xcode settings before editing.
 
 ## Local changes
 
-- Inspect both staged and unstaged changes. Preserve the owner's work and
+- Inspect staged, unstaged and untracked changes. Preserve the owner's work and
   leave your edits unstaged. The owner handles commits, pushes and GitHub
-  changes unless explicitly delegated.
+  changes unless explicitly delegated. Confirm costly or permanent changes.
+- Use GitHub CLI over HTTPS. For delegated commits use the developer's Git
+  identity, `git commit --no-gpg-sign` and one recognized agent co-author
+  trailer. Ask before pushing unless already authorized.
 - Keep changes small enough for one person to maintain. Prefer Xcode defaults
   and Apple tools. Introduce dependencies or scripts only for a concrete need.
 
@@ -20,6 +24,9 @@ Check the source and project settings before assuming a design is implemented.
   [App.xcconfig](App.xcconfig). All targets inherit these settings.
   The app uses [Info.plist](Info.plist) and the widget uses
   [CarDashboardWidget/Info.plist](CarDashboardWidget/Info.plist).
+  Preserve the existing app and widget IDs, shared App Group and
+  `cardashboard://diagnostics` link. Keep the version and build from the
+  bundle visible in Settings → About. Update the manifest with scheme changes.
 - Use the [development commands](README.md#development) from the repository
   root. Keep Zed tasks thin and share the scripts with terminal users.
 - Handle connections and signal decoding in each data source. Give SwiftUI
@@ -76,9 +83,10 @@ Check the source and project settings before assuming a design is implemented.
   out of exports. Link follow-ups with the test ID, never a VIN.
   Replay private exports from `build/captures/` with
   `./Scripts/replay.sh`. Use synthetic fixtures for tests and attachments.
-- `./Scripts/phone.sh` builds for a physical iPhone. Only `--run` installs
-  and launches the app. Keep the Debug USB trace on the same filtered
-  event path as recordings, without rotating the owner's saved tests.
+- Use `Scripts/build.sh --device` to build for hardware. Only run
+  `Scripts/run.sh --device` on request. It replaces the installed copy.
+  Keep the Debug USB trace on the same filtered event path as recordings,
+  without rotating the owner's saved tests.
 
 ## Design
 
@@ -102,25 +110,22 @@ Check the source and project settings before assuming a design is implemented.
 - Keep the Duo UI test to launch, both layouts and a short interaction.
   Review visual changes in SwiftUI previews. Verify one-off build settings
   in the built app when they change.
-- Run `./Scripts/check.sh` before tests. Use `--fix` only for intentional
-  formatting and spelling edits, then review the diff.
-- Run `./Scripts/test.sh` for Swift Testing and XCUIAutomation on iPhone Duo.
-  The Fastlane lanes call the same scripts. Keep the log and result bundle
-  together when diagnosing failures.
-- Reuse a running simulator and incremental builds between edits. Prefer
-  SwiftUI previews for isolated layout checks. Relaunch only when needed.
-- Run checks relevant to the change. Report what passed and what still needs
-  a simulator, iPhone, adapter or vehicle. Update the README when build,
-  test or distribution commands change.
-- Require passing checks on approved changes before TestFlight delivery.
-  Never use the owner's bypass for agent changes. Verify that the current
-  commit passed CI, including after a direct push or bypassed merge.
-  Follow the [direct push procedure](README.md#continuous-integration).
-  When main reuses a result, check the original run linked in its summary.
-  Keep signing credentials out of Git and untrusted builds. Get approval
-  before incurring costs or releasing publicly.
-- Distinguish a successful build, an App Store Connect upload and a verified
-  installation on the phone when reporting results.
-- Keep [internal TestFlight](README.md#continuous-deployment) restricted to
-  verified `main` commits. Only the upload step receives Apple credentials.
-  Never sign PR artifacts or run the upload lane as a local check.
+- Check affected code with `Scripts/build.sh --check`. Review automatic
+  fixes. Run `Scripts/build.sh --test` for affected app integrations.
+  Keep the log, result bundle and Duo screenshots together.
+- Reuse verified results, running simulators and incremental builds.
+  For scripts, workflows or docs, validate only what changed. Skip
+  unrelated builds, tests and demos. On failure, retry the affected step.
+- Show UI changes with `Scripts/run.sh --headless "iPhone Duo"` and
+  `Scripts/run.sh --screenshot "iPhone Duo"` or existing UI test captures.
+  Label simulated readings. Say what still needs a phone, adapter or car.
+- Follow the [direct push procedure](README.md#continuous-integration).
+  Never bypass the required check. Verify the original run when CI reuses it.
+- Release only on request. Use [standalone internal TestFlight](README.md#continuous-deployment)
+  via `Scripts/deploy.sh --testflight`. Keep `standalone: true` and
+  `internal_only: true`. Report pending CI with its link and stop.
+  Never substitute an older build or use a private store for this app.
+- Keep signing secrets in the protected `testflight` environment. Only
+  the separate signing job may use them. Never sign PR artifacts. Review
+  changes to the shared workflow pin. Report upload, Apple processing and
+  actual installation separately. Public release needs explicit approval.

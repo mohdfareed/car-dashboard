@@ -107,7 +107,8 @@ struct Replay {
                     }
                     let scan = try await reader.tireReadings(pressureCommands: commands)
                     result = try scan.get().summary(.kPa)
-                case "ATDPN", CamryCommand.serviceCounter.rawValue, CamryCommand.odometer.rawValue, "01A6":
+                case "ATDPN", CamryCommand.serviceCounter.rawValue, CamryCommand.odometer.rawValue,
+                    "01A6":
                     skipped += 1
                     continue
                 case CamryCommand.selector.rawValue:
@@ -117,7 +118,9 @@ struct Replay {
                 case CamryCommand.warningLights.rawValue:
                     let reply = try tape.take(.camry(.warningLights))
                     result = OBDReader.camryPayload(reply, ecu: 0x7B8, pid: 0x3D)
-                        .flatMap(CamrySignals.warnings).map { "Warning lights active: \($0.values.contains(true))" }
+                        .flatMap(CamrySignals.warnings).map {
+                            "Warning lights active: \($0.values.contains(true))"
+                        }
                 case "020200":
                     result = try await reader.freezeFrame()?.code
                 case "03", "07", "0A":

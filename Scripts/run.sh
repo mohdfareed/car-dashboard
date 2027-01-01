@@ -1,44 +1,77 @@
-#!/usr/bin/env sh
-set -eu
+#!/bin/bash
+set -e
+usage="Usage: $0 [--headless | --debug | --screenshot | --record] [simulator name or UDID] | --device | --check-device"
+if [[ ${1:-} == --help ]]; then echo "$usage"; exit 0; fi
+# shellcheck source=Scripts/lib/xcode-env.sh
+source "$(dirname "$0")/lib/xcode-env.sh"
 
-# Set the DEVELOPER_DIR to the default Xcode location if not already set.
-export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
+headless=false
+case ${1:-} in
+    --device|--check-device)
+        (( $# == 1 )) || fail "$usage"
+        source Scripts/lib/device.sh
+        exit 0
+        ;;
+    --screenshot|--record)
+        (( $# <= 2 )) && [[ ${2:-} != -* ]] || fail "$usage"
+        [[ $platform != macOS ]] || fail "Use Shift-Command-5 to capture the Mac app window."
+        action=screenshot
+        extension=png
+        if [[ ${1:-} == --record ]]; then
+            action=recordVideo
+            extension=mov
+        fi
+        shift
 
-# Pause at launch until the debugger attaches.
-if [ "${1:-}" = "--debug" ]; then
-  wait_flag=--wait-for-debugger
-  shift
-else
-  wait_flag=
+        device=$(simulator "${1:-}")
+        xcrun simctl list devices booted -j | jq -e --arg id "$device" 'any(.devices[][]; .udid == $id)' >/dev/null ||
+            fail "Run Scripts/run.sh for this simulator first."
+        mkdir -p build
+        output="$(mktemp -d "$PWD/build/demo.XXXXXX")/$platform.$extension"
+        echo "Saving $output"
+        if [[ $action == recordVideo ]]; then echo "Press Control-C to finish."; fi
+        exec xcrun simctl io "$device" "$action" --display="${SIMULATOR_DISPLAY:-primary}" "$output"
+        ;;
+    --headless) headless=true; debug=; shift ;;
+    --debug) debug=--wait-for-debugger; shift; mkdir -p build ;;
+    -*) fail "$usage" ;;
+    *) debug= ;;
+esac
+(( $# <= 1 )) && [[ ${1:-} != -* ]] || fail "$usage"
+
+if [[ $headless == true && $platform == macOS ]]; then
+    fail "For macOS, use UI test attachments for a background demo."
 fi
 
-# Prefer a booted iPhone. An explicit name or UDID takes precedence.
-device=$(xcrun simctl list devices available -j | jq -er --arg name "${1:-}" '
-  [.devices[][] | select(.deviceTypeIdentifier | contains(".iPhone-"))
-    | select($name == "" or .name == $name or .udid == $name)]
-  | (map(select(.state == "Booted"))[0] // .[0]).udid
-    // error("No available iPhone simulator matches " + $name)')
+target=$(destination "${1:-}")
+xcodebuild -quiet "${xcode[@]}" -configuration Debug -destination "$target" build
+app=$(app_path "$target")
+if [[ $platform == macOS ]]; then
+    if [[ -n $debug ]]; then
+        executable=$(plutil -extract CFBundleExecutable raw "$app/Contents/Info.plist")
+        printf 'target create "%s"\nprocess launch --stop-at-entry\n' \
+            "$app/Contents/MacOS/$executable" > build/attach.lldb
+    else
+        open "$app"
+    fi
+    exit 0
+fi
 
-# Build the app for the selected simulator.
-destination="platform=iOS Simulator,id=$device"
-Scripts/build.sh "$destination"
-
-# Respect the developer's DerivedData location and the target's bundle ID.
-app=$(xcodebuild -scheme CarDashboard -destination "$destination" -showBuildSettings -json |
-  jq -er '.[] | select(.target == "CarDashboard") | .buildSettings | .TARGET_BUILD_DIR + "/" + .FULL_PRODUCT_NAME')
+device=${target##*id=}
 bundle=$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")
-
-# Boot the simulator, install the app, and launch it.
 xcrun simctl bootstatus "$device" -b
-open "devices://device/open?id=$device"
+if [[ $headless == false ]]; then
+    if [[ -d $(xcode-select -p)/Applications/Simulator.app || -d ${DEVELOPER_DIR:-}/Applications/Simulator.app ]]; then
+        open -a Simulator --args -CurrentDeviceUDID "$device"
+    else
+        open "devices://device/open?id=$device"
+    fi
+fi
 xcrun simctl install "$device" "$app"
-launch=$(xcrun simctl launch --terminate-running-process $wait_flag "$device" "$bundle")
+launch=$(xcrun simctl launch --terminate-running-process ${debug:+"$debug"} "$device" "$bundle")
 echo "$launch"
-
-# SwiftUI previews can have the same process name. Attach only to this launch.
-if [ -n "$wait_flag" ]; then
-  pid=${launch##* }
-  case "$pid" in ''|*[!0-9]*) echo "Missing simulator process ID" >&2; exit 1 ;; esac
-  mkdir -p CarDashboard.xcodeproj/xcuserdata
-  echo "process attach --pid $pid" > CarDashboard.xcodeproj/xcuserdata/attach.lldb
+if [[ -n $debug ]]; then
+    pid=${launch##* }
+    [[ $pid =~ ^[0-9]+$ ]] || fail "Missing simulator process ID."
+    printf 'process attach --pid %s\n' "$pid" > build/attach.lldb
 fi

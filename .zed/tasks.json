@@ -1,26 +1,16 @@
 [
-  {
-    "label": "Check",
-    "command": "Scripts/check.sh"
-  },
-  {
-    "label": "Build",
-    "command": "Scripts/build.sh"
-  },
-  {
-    "label": "Test on iPhone Duo",
-    "command": "Scripts/test.sh"
-  },
-  {
-    "label": "Run",
-    "command": "Scripts/run.sh"
-  },
-  {
-    "label": "Run on iPhone Duo",
-    "command": "Scripts/run.sh 'iPhone Duo'"
-  },
-  {
-    "label": "Open in Xcode",
-    "command": "open CarDashboard.xcodeproj"
-  }
+  // Development
+  { "label": "Setup", "command": "Scripts/setup.sh" },
+  { "label": "Check", "command": "Scripts/build.sh --check" },
+  { "label": "Build", "command": "Scripts/build.sh" },
+  { "label": "Test on iPhone Duo", "command": "Scripts/build.sh --test" },
+  { "label": "Archive locally", "command": "Scripts/deploy.sh" },
+  { "label": "Open in Xcode", "command": "open \"$(jq -r .project app.json)\"" },
+  // Testing
+  { "label": "Run", "command": "Scripts/run.sh" },
+  { "label": "Run on iPhone Duo", "command": "Scripts/run.sh 'iPhone Duo'" },
+  { "label": "Check USB iPhone", "command": "Scripts/run.sh --check-device" },
+  { "label": "Install on USB iPhone and stream CX readings", "command": "Scripts/run.sh --device" },
+  { "label": "Capture simulator screenshot", "command": "Scripts/run.sh --screenshot" },
+  { "label": "Record simulator video", "command": "Scripts/run.sh --record" },
 ]

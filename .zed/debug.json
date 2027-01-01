@@ -4,6 +4,6 @@
     "adapter": "Swift",
     "build": { "command": "Scripts/run.sh", "args": ["--debug"] },
     "request": "attach",
-    "attachCommands": ["command source CarDashboard.xcodeproj/xcuserdata/attach.lldb"],
-  },
+    "attachCommands": ["command source build/attach.lldb"]
+  }
 ]

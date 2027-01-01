@@ -1,0 +1,26 @@
+name: CD
+run-name: Upload to internal TestFlight
+
+on:
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: App commit SHA or main for the latest revision
+        required: true
+        type: string
+        default: main
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  testflight:
+    uses: mohdfareed/apple-app-store/.github/workflows/distribute.yml@05aa537a727c65191bec1fb363c18730752323ff
+    with:
+      standalone: true
+      internal_only: true
+    secrets:
+      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+      ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}

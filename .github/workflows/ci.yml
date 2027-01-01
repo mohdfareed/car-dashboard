@@ -1,0 +1,135 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main, verify/direct]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  select:
+    name: Select checks
+    runs-on: ubuntu-latest
+    outputs:
+      mode: ${{ steps.plan.outputs.mode }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          api="repos/$GITHUB_REPOSITORY/actions"
+          runs="$api/workflows/ci.yml/runs"
+          # A protected direct push verifies the same SHA before advancing main.
+          if [[ $GITHUB_EVENT_NAME == push && $GITHUB_REF == refs/heads/main && $GITHUB_RUN_ATTEMPT == 1 ]] &&
+             run=$(gh api "$runs?head_sha=$GITHUB_SHA&per_page=100" | jq -er --arg repo "$GITHUB_REPOSITORY" --arg id "$GITHUB_RUN_ID" '
+               first(.workflow_runs[] | select((.id | tostring) != $id and .head_repository.full_name == $repo))
+               | select(.head_branch == "verify/direct" and .event == "push" and .conclusion == "success") | .id') &&
+             gh api "$api/runs/$run/jobs" | jq -e --arg sha "$GITHUB_SHA" '
+               any(.jobs[]; .name == "iOS verification" and .head_sha == $sha and .conclusion == "success"
+                 and any(.steps[]; .name == "Build and test" and .conclusion == "success"))' >/dev/null; then
+            echo "Reused [Duo tests]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$run) for $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+            echo "mode=reuse" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # The first push of verify/direct has no previous branch tip.
+          if [[ $GITHUB_REF == refs/heads/verify/direct && $BASE == 0000000000000000000000000000000000000000 ]]; then
+            BASE=$(git rev-parse --verify HEAD^ || true)
+          fi
+          if [[ -n "$BASE" && $GITHUB_RUN_ATTEMPT == 1 ]] && git cat-file -e "$BASE^{commit}" 2>/dev/null &&
+             git diff --quiet "$BASE" HEAD -- . ':!README.md' ':!AGENTS.md' ':!Scripts/deploy.sh' &&
+             [[ $(gh api "$runs?event=push&branch=main&head_sha=$BASE&per_page=1" --jq '.workflow_runs[0].conclusion') == success ]]; then
+            echo "mode=quick" >> "$GITHUB_OUTPUT"
+          else
+            echo "mode=full" >> "$GITHUB_OUTPUT"
+          fi
+
+  verify:
+    # Keep the required status check on every commit, including a fast-forward.
+    name: iOS verification
+    needs: select
+    if: always()
+    runs-on: ${{ needs.select.outputs.mode == 'full' && 'xcode-27' || 'ubuntu-latest' }}
+    timeout-minutes: 45
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
+    steps:
+      - name: Require a valid check selection
+        if: needs.select.result != 'success' || !contains(fromJSON('["full","quick","reuse"]'), needs.select.outputs.mode)
+        run: exit 1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: needs.select.outputs.mode != 'reuse'
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Confirm verified commit
+        if: needs.select.outputs.mode == 'reuse'
+        run: echo "Duo verification passed for $GITHUB_SHA"
+      - name: Validate documentation and deployment script
+        if: needs.select.outputs.mode == 'quick'
+        run: |
+          git diff --check HEAD^ HEAD -- README.md AGENTS.md Scripts/deploy.sh
+          test -x Scripts/deploy.sh
+          bash -n Scripts/deploy.sh
+          shellcheck -x Scripts/deploy.sh
+      - name: Check source
+        if: needs.select.outputs.mode == 'full'
+        run: |
+          xcodebuild -version
+          Scripts/setup.sh --tools-only
+          Scripts/build.sh --check
+
+      - name: Prepare iPhone Duo and test build
+        if: needs.select.outputs.mode == 'full'
+        shell: bash
+        run: |
+          # The 27.2 Duo rejects XCUIAutomation's hinge controls.
+          version=27.3
+          type=com.apple.CoreSimulator.SimDeviceType.iPhone-Duo
+
+          duo_runtime() {
+            xcrun simctl list runtimes available -j | jq -r --arg version "$version" --arg type "$type" '
+              first(.runtimes[] | select(.version == $version and
+                any(.supportedDeviceTypes[]?; .identifier == $type)) | .identifier) // empty'
+          }
+          runtime=$(duo_runtime)
+
+          if [[ -z "$runtime" ]]; then
+            # Compile against the installed SDK while Xcode fetches the runtime.
+            xcodebuild -downloadPlatform iOS -buildVersion "$version" &
+            download=$!
+            mkdir -p build
+            Scripts/build.sh "generic/platform=iOS Simulator" 2>&1 | tee build/tests.compile.log
+            wait "$download"
+            runtime=$(duo_runtime)
+            [[ -n "$runtime" ]] || { echo "::error::No iOS $version runtime supports iPhone Duo"; exit 1; }
+          fi
+
+          udid=$(xcrun simctl list devices available -j | jq -r --arg runtime "$runtime" --arg type "$type" '
+            first(.devices[$runtime][]? | select(.deviceTypeIdentifier == $type) | .udid) // empty')
+          if [[ -z "$udid" ]]; then
+            udid=$(xcrun simctl create 'CI Duo' "$type" "$runtime")
+          fi
+
+          echo "Selected iPhone Duo $udid (iOS $version)"
+          echo "TEST_DESTINATION=platform=iOS Simulator,id=$udid" >> "$GITHUB_ENV"
+
+      - name: Build and test
+        if: needs.select.outputs.mode == 'full'
+        run: Scripts/build.sh --test
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always() && needs.select.outputs.mode == 'full'
+        with:
+          name: test-results
+          path: build/tests.*
+          retention-days: 7

@@ -1,0 +1,8 @@
+{
+  "name": "Car Dashboard",
+  "description": "Live gauges, trip statistics and read-only diagnostics for an OBDLink CX.",
+  "project": "CarDashboard.xcodeproj",
+  "platforms": {
+    "iOS": { "scheme": "CarDashboard" }
+  }
+}
